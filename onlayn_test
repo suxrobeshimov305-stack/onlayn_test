@@ -1,266 +1,11 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
-
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server);
-app.use(express.json());
-
-const DB_FILE = path.join(__dirname, 'database.json');
-
-function readDB() {
-    if (!fs.existsSync(DB_FILE)) {
-        const init = {
-            quizzes: [{
-                id: 'quiz-demo1',
-                title: 'Dasturlash va IT Asoslari',
-                teacherName: "O'qituvchi",
-                questions: [
-                    {
-                        text: "HTTP protokolida '404' xatolik kodi nimani anglatadi?",
-                        timeLimit: 15,
-                        points: 1000,
-                        options: ["Server ichki xatoligi", "Sahifa topilmadi (Not Found)", "Ruxsat yo'q", "Muvaffaqiyatli so'rov"],
-                        correctIndex: 1
-                    },
-                    {
-                        text: "LIFO (Last In, First Out) tamoyilida ishlovchi tuzilma qaysi?",
-                        timeLimit: 20,
-                        points: 1000,
-                        options: ["Queue (Navbat)", "Linked List", "Stack (Stek)", "Binary Tree"],
-                        correctIndex: 2
-                    },
-                    {
-                        text: "WebSocket protokolining asosiy vazifasi nima?",
-                        timeLimit: 15,
-                        points: 1000,
-                        options: ["Faqat rasm yuklash", "Real-vaqtda ikki tomonlama aloqa", "Ma'lumotni o'chirish", "DNS aniqlash"],
-                        correctIndex: 1
-                    }
-                ]
-            }],
-            history: []
-        };
-        fs.writeFileSync(DB_FILE, JSON.stringify(init, null, 2));
-        return init;
-    }
-    return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-}
-
-function writeDB(data) {
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
-}
-
-const activeRooms = {};
-
-// --- REST API ---
-app.get('/api/data', (req, res) => res.json(readDB()));
-
-app.post('/api/quizzes', (req, res) => {
-    const { title, teacherName, questions } = req.body;
-    if (!title || !questions || !questions.length) {
-        return res.status(400).json({ error: "Test nomi va savollar kiritilishi shart!" });
-    }
-    const db = readDB();
-    const newQuiz = {
-        id: 'quiz-' + crypto.randomBytes(3).toString('hex'),
-        title,
-        teacherName: teacherName || "O'qituvchi",
-        createdAt: new Date().toISOString(),
-        questions
-    };
-    db.quizzes.unshift(newQuiz);
-    writeDB(db);
-    res.status(201).json(newQuiz);
-});
-
-// --- SOCKET.IO REAL-TIME ENGINE ---
-io.on('connection', (socket) => {
-    socket.on('create_room', ({ quizId, teacherName }) => {
-        const quiz = readDB().quizzes.find(q => q.id === quizId);
-        if (!quiz) return socket.emit('error_msg', 'Test topilmadi!');
-
-        const pin = Math.floor(100000 + Math.random() * 900000).toString();
-        activeRooms[pin] = {
-            pin,
-            quiz,
-            teacherSocketId: socket.id,
-            teacherName: teacherName || quiz.teacherName,
-            status: 'waiting',
-            currentQuestionIndex: -1,
-            questionStartTime: null,
-            timerInterval: null,
-            players: {}
-        };
-        socket.join(pin);
-        socket.emit('room_created', { pin, quizTitle: quiz.title });
-    });
-
-    socket.on('join_room', ({ pin, studentName }) => {
-        const room = activeRooms[pin];
-        if (!room) return socket.emit('error_msg', "Bunday PIN-kodli o'yin topilmadi!");
-        if (room.status !== 'waiting') return socket.emit('error_msg', "O'yin allaqachon boshlangan!");
-        if (!studentName || !studentName.trim()) return socket.emit('error_msg', "Ismingizni kiriting!");
-
-        room.players[socket.id] = {
-            id: socket.id,
-            name: studentName.trim(),
-            score: 0,
-            correctCount: 0,
-            answeredCurrent: false,
-            lastEarned: 0,
-            streak: 0
-        };
-        socket.join(pin);
-        socket.emit('joined_success', { pin, quizTitle: room.quiz.title, studentName: studentName.trim() });
-        io.to(pin).emit('update_players', Object.values(room.players));
-    });
-
-    socket.on('next_question', ({ pin }) => {
-        const room = activeRooms[pin];
-        if (!room || room.teacherSocketId !== socket.id) return;
-
-        room.currentQuestionIndex++;
-        if (room.currentQuestionIndex >= room.quiz.questions.length) {
-            return finishBattle(pin);
-        }
-
-        room.status = 'active';
-        const q = room.quiz.questions[room.currentQuestionIndex];
-        room.questionStartTime = Date.now();
-
-        Object.values(room.players).forEach(p => {
-            p.answeredCurrent = false;
-            p.lastEarned = 0;
-        });
-
-        io.to(pin).emit('new_question', {
-            questionNumber: room.currentQuestionIndex + 1,
-            totalQuestions: room.quiz.questions.length,
-            text: q.text,
-            options: q.options,
-            timeLimit: q.timeLimit
-        });
-
-        let timeLeft = q.timeLimit;
-        clearInterval(room.timerInterval);
-        room.timerInterval = setInterval(() => {
-            timeLeft--;
-            io.to(pin).emit('timer_tick', { timeLeft });
-            if (timeLeft <= 0) {
-                clearInterval(room.timerInterval);
-                endQuestion(pin);
-            }
-        }, 1000);
-    });
-
-    socket.on('submit_answer', ({ pin, optionIndex }) => {
-        const room = activeRooms[pin];
-        if (!room || room.status !== 'active') return;
-        const player = room.players[socket.id];
-        if (!player || player.answeredCurrent) return;
-
-        player.answeredCurrent = true;
-        const q = room.quiz.questions[room.currentQuestionIndex];
-        const elapsed = (Date.now() - room.questionStartTime) / 1000;
-        const isCorrect = optionIndex === q.correctIndex;
-
-        if (isCorrect) {
-            const ratio = Math.min(elapsed / q.timeLimit, 1);
-            player.streak += 1;
-            const streakBonus = player.streak > 1 ? (player.streak - 1) * 100 : 0;
-            const earned = Math.round(q.points * (1 - ratio / 2)) + streakBonus;
-            player.score += earned;
-            player.correctCount += 1;
-            player.lastEarned = earned;
-        } else {
-            player.streak = 0;
-            player.lastEarned = 0;
-        }
-
-        socket.emit('answer_received', {
-            isCorrect,
-            earned: player.lastEarned,
-            totalScore: player.score,
-            streak: player.streak
-        });
-
-        const answeredCount = Object.values(room.players).filter(p => p.answeredCurrent).length;
-        const totalPlayers = Object.keys(room.players).length;
-        io.to(room.teacherSocketId).emit('answer_progress', { answeredCount, totalPlayers });
-
-        if (answeredCount >= totalPlayers && totalPlayers > 0) {
-            clearInterval(room.timerInterval);
-            endQuestion(pin);
-        }
-    });
-
-    function endQuestion(pin) {
-        const room = activeRooms[pin];
-        if (!room || room.status !== 'active') return;
-        room.status = 'question_end';
-        const q = room.quiz.questions[room.currentQuestionIndex];
-        const leaderboard = Object.values(room.players).sort((a, b) => b.score - a.score);
-
-        io.to(pin).emit('question_ended', {
-            correctIndex: q.correctIndex,
-            correctOption: q.options[q.correctIndex],
-            leaderboard,
-            isLastQuestion: room.currentQuestionIndex + 1 >= room.quiz.questions.length
-        });
-    }
-
-    function finishBattle(pin) {
-        const room = activeRooms[pin];
-        if (!room) return;
-        clearInterval(room.timerInterval);
-        room.status = 'finished';
-
-        const leaderboard = Object.values(room.players).sort((a, b) => b.score - a.score);
-        const db = readDB();
-        db.history.unshift({
-            id: 'battle-' + crypto.randomBytes(3).toString('hex'),
-            pin: room.pin,
-            quizTitle: room.quiz.title,
-            teacherName: room.teacherName,
-            finishedAt: new Date().toISOString(),
-            participantsCount: leaderboard.length,
-            results: leaderboard.map((p, i) => ({
-                rank: i + 1,
-                name: p.name,
-                score: p.score,
-                correctCount: p.correctCount
-            }))
-        });
-        writeDB(db);
-
-        io.to(pin).emit('battle_finished', { quizTitle: room.quiz.title, leaderboard });
-        delete activeRooms[pin];
-    }
-
-    socket.on('disconnect', () => {
-        for (const pin in activeRooms) {
-            if (activeRooms[pin].players[socket.id]) {
-                delete activeRooms[pin].players[socket.id];
-                io.to(pin).emit('update_players', Object.values(activeRooms[pin].players));
-            }
-        }
-    });
-});
-
-// --- KAHOOT STYLE FRONTEND ---
-const HTML_UI = `<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="uz">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Quiz Battle — Kahoot Edition</title>
+    <title>Quiz Battle — Onlayn Bilimlar Bellashuvi</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap');
         body { font-family: 'Montserrat', sans-serif; background: #25076b; color: white; overflow-x: hidden; }
@@ -270,16 +15,17 @@ const HTML_UI = `<!DOCTYPE html>
         .btn-blue { background: #1368ce; }
         .btn-yellow { background: #d89e00; }
         .btn-green { background: #26890c; }
-        @keyframes popIn { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-        .pop-in { animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        @keyframes popIn { 0% { transform: scale(0.85); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        .pop-in { animation: popIn 0.25s ease-out forwards; }
     </style>
 </head>
 <body class="min-h-screen flex flex-col">
 
-    <!-- TOP BAR -->
+    <!-- NAVBAR -->
     <header class="bg-[#1b054f] px-6 py-3 flex justify-between items-center shadow-lg">
         <div onclick="location.reload()" class="cursor-pointer flex items-center gap-2">
-            <span class="text-2xl font-black tracking-tight italic">Quiz<span class="text-yellow-400">Battle!</span></span>
+            <span class="text-2xl font-black italic">Quiz<span class="text-yellow-400">Battle!</span></span>
+            <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400" title="Serverga ulanmoqda..."></span>
         </div>
         <div class="flex gap-2">
             <button onclick="showView('view-home')" class="bg-white/10 hover:bg-white/20 px-4 py-1.5 rounded-lg text-sm font-bold">Bosh sahifa</button>
@@ -291,22 +37,22 @@ const HTML_UI = `<!DOCTYPE html>
 
     <main class="flex-grow flex flex-col items-center justify-center p-4">
 
-        <!-- 1. ASOSIY EKRAN (KAHOOT PIN KIRITISH) -->
+        <!-- 1. ASOSIY EKRAN -->
         <section id="view-home" class="w-full max-w-md space-y-6 text-center pop-in">
-            <h1 class="text-4xl font-black italic tracking-wide">Quiz<span class="text-yellow-400">Battle!</span></h1>
+            <h1 class="text-4xl font-black italic">Quiz<span class="text-yellow-400">Battle!</span></h1>
 
             <div class="bg-white text-slate-900 p-6 rounded-2xl shadow-2xl space-y-3">
                 <input id="pin-input" type="text" maxlength="6" placeholder="O'yin PIN kodi"
                     class="w-full border-2 border-slate-300 focus:border-purple-700 rounded-xl py-3.5 text-center text-2xl font-black tracking-widest outline-none">
-                <input id="name-input" type="text" placeholder="Taxallusingiz (Ism)"
+                <input id="name-input" type="text" placeholder="Ismingiz (Taxallus)"
                     class="w-full border-2 border-slate-300 focus:border-purple-700 rounded-xl py-3 text-center text-lg font-bold outline-none">
                 <button onclick="joinGame()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-black py-3.5 rounded-xl text-lg kahoot-card">
                     Kirish
                 </button>
             </div>
 
-            <div class="pt-4">
-                <p class="text-purple-200 text-sm mb-2">O'qituvchimisiz? O'z bellashuvingizni yarating:</p>
+            <div class="pt-2">
+                <p class="text-purple-200 text-sm mb-2">O'qituvchi sifatida test tuzish va bellashuv ochish:</p>
                 <button onclick="openTeacher()" class="bg-purple-600 hover:bg-purple-500 px-6 py-3 rounded-xl font-extrabold kahoot-card">
                     🎓 O'qituvchi Paneli
                 </button>
@@ -318,7 +64,7 @@ const HTML_UI = `<!DOCTYPE html>
             <div class="flex flex-wrap justify-between items-center gap-4 bg-[#1b054f] p-5 rounded-2xl">
                 <div>
                     <h2 class="text-2xl font-black">Testlar Bazasi</h2>
-                    <p class="text-purple-300 text-sm">Bellashuv boshlang yoki yangi savollar qo'shing</p>
+                    <p class="text-purple-300 text-sm">Bellashuvni boshlang yoki yangi savollar yarating</p>
                 </div>
                 <button onclick="toggleNewQuiz()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-5 py-2.5 rounded-xl kahoot-card">
                     + Yangi Quiz Yaratish
@@ -329,7 +75,7 @@ const HTML_UI = `<!DOCTYPE html>
             <div id="new-quiz-form" class="hidden bg-white text-slate-900 p-6 rounded-2xl shadow-2xl space-y-4">
                 <h3 class="text-xl font-black text-purple-900">Yangi Quiz Tuzish</h3>
                 <div class="grid md:grid-cols-2 gap-3">
-                    <input id="q-title" type="text" placeholder="Quiz nomi (masalan: Fizika 9-sinf)" class="border-2 border-slate-300 rounded-xl px-4 py-2.5 font-bold">
+                    <input id="q-title" type="text" placeholder="Quiz nomi (masalan: Informatika 1-bob)" class="border-2 border-slate-300 rounded-xl px-4 py-2.5 font-bold">
                     <input id="q-teacher" type="text" placeholder="O'qituvchi ismi" class="border-2 border-slate-300 rounded-xl px-4 py-2.5 font-bold">
                 </div>
                 <div id="q-builder-list" class="space-y-4 max-h-[50vh] overflow-y-auto pr-1"></div>
@@ -355,7 +101,7 @@ const HTML_UI = `<!DOCTYPE html>
 
             <div class="flex justify-between items-center bg-[#1b054f] px-6 py-4 rounded-2xl">
                 <span class="font-extrabold text-lg">👥 Ishtirokchilar: <span id="lobby-count" class="text-yellow-400">0</span></span>
-                <button id="btn-start-game" onclick="nextQuestion()" class="hidden bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-8 py-3 rounded-xl text-lg kahoot-card">
+                <button id="btn-start-game" onclick="teacherNextQuestion()" class="hidden bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-8 py-3 rounded-xl text-lg kahoot-card">
                     Boshlash ▶
                 </button>
             </div>
@@ -363,7 +109,7 @@ const HTML_UI = `<!DOCTYPE html>
             <div id="lobby-players" class="flex flex-wrap justify-center gap-3 min-h-[100px]"></div>
         </section>
 
-        <!-- 4. O'YIN JARAYONI (KAHOOT RANGLI TUGMALAR) -->
+        <!-- 4. O'YIN JARAYONI -->
         <section id="view-game" class="hidden w-full max-w-5xl space-y-6">
             <div class="flex justify-between items-center">
                 <span id="game-q-num" class="bg-white/15 px-4 py-2 rounded-full font-extrabold">1 / 3</span>
@@ -376,14 +122,11 @@ const HTML_UI = `<!DOCTYPE html>
                 <h2 id="game-q-text" class="text-2xl md:text-3xl font-black">Savol...</h2>
             </div>
 
-            <!-- 4 ta Kahoot shaklli tugma -->
             <div id="game-options" class="grid md:grid-cols-2 gap-4"></div>
-
-            <!-- Talaba javob bergandan keyingi ekran -->
             <div id="student-wait-box" class="hidden text-center py-8 space-y-3 pop-in"></div>
         </section>
 
-        <!-- 5. HAR BIR SAVOLDAN KEYINGI SCOREBOARD -->
+        <!-- 5. SCOREBOARD -->
         <section id="view-scoreboard" class="hidden w-full max-w-2xl space-y-5 pop-in">
             <div class="bg-emerald-600 p-5 rounded-2xl text-center shadow-xl">
                 <p class="text-xs uppercase font-bold opacity-80">To'g'ri javob:</p>
@@ -393,7 +136,7 @@ const HTML_UI = `<!DOCTYPE html>
             <div class="bg-[#1b054f] p-6 rounded-3xl shadow-2xl space-y-4">
                 <div class="flex justify-between items-center">
                     <h3 class="text-2xl font-black text-yellow-400">🏆 Reyting Jadvali</h3>
-                    <button id="btn-next-q" onclick="nextQuestion()" class="hidden bg-white text-purple-950 font-black px-6 py-2.5 rounded-xl kahoot-card">
+                    <button id="btn-next-q" onclick="teacherNextQuestion()" class="hidden bg-white text-purple-950 font-black px-6 py-2.5 rounded-xl kahoot-card">
                         Keyingi ➡
                     </button>
                 </div>
@@ -401,25 +144,20 @@ const HTML_UI = `<!DOCTYPE html>
             </div>
         </section>
 
-        <!-- 6. YAKUNIY PODIUM (1-2-3 O'RINLAR) -->
+        <!-- 6. YAKUNIY PODIUM -->
         <section id="view-podium" class="hidden w-full max-w-3xl text-center space-y-8 pop-in">
             <div>
                 <h2 class="text-4xl font-black text-yellow-400">🎉 G'OLIBLAR SHOHSUPASI 🎉</h2>
                 <p id="podium-title" class="text-purple-200 font-bold mt-1"></p>
             </div>
-
-            <!-- Podium ustunlari -->
             <div id="podium-stage" class="flex items-end justify-center gap-3 pt-8 h-64"></div>
-
-            <!-- Qolgan ishtirokchilar -->
             <div id="podium-rest" class="max-w-md mx-auto space-y-2"></div>
-
             <button onclick="location.reload()" class="bg-white text-purple-950 font-black px-8 py-3.5 rounded-xl kahoot-card">
                 Yangi o'yin boshlash
             </button>
         </section>
 
-        <!-- 7. BELLASHUVLAR TARIXI -->
+        <!-- 7. TARIX -->
         <section id="view-history" class="hidden w-full max-w-3xl space-y-4">
             <h2 class="text-2xl font-black">📜 O'tkazilgan Bellashuvlar Tarixi</h2>
             <div id="history-container" class="space-y-3"></div>
@@ -428,9 +166,86 @@ const HTML_UI = `<!DOCTYPE html>
     </main>
 
     <script>
-        const socket = io();
-        let role = null;
-        let pin = null;
+        // Real-time MQTT Broker (GitHub Pages'da serverisiz ishlash uchun)
+        const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+        const TOPIC_PREFIX = 'uz_quiz_battle_suxrob_v1/';
+
+        client.on('connect', () => {
+            const dot = document.getElementById('conn-dot');
+            dot.classList.remove('bg-amber-400');
+            dot.classList.add('bg-emerald-400');
+            dot.title = 'Real-time tarmoq ulangan';
+        });
+
+        // Boshlang'ich testlar bazasi (localStorage)
+        const DEFAULT_QUIZZES = [{
+            id: 'q-default-1',
+            title: 'Dasturlash va Web Texnologiyalar',
+            teacherName: "O'qituvchi",
+            questions: [
+                {
+                    text: "HTTP protokolida '404' xatolik kodi nimani anglatadi?",
+                    timeLimit: 15,
+                    points: 1000,
+                    options: ["Server xatoligi", "Sahifa topilmadi (Not Found)", "Ruxsat yo'q", "Muvaffaqiyatli so'rov"],
+                    correctIndex: 1
+                },
+                {
+                    text: "LIFO (Last In, First Out) tamoyilida ishlovchi tuzilma qaysi?",
+                    timeLimit: 20,
+                    points: 1000,
+                    options: ["Queue (Navbat)", "Linked List", "Stack (Stek)", "Binary Tree"],
+                    correctIndex: 2
+                },
+                {
+                    text: "GitHub Pages sayt ochishi uchun asosiy fayl nomi qanday bo'lishi kerak?",
+                    timeLimit: 15,
+                    points: 1000,
+                    options: ["main.js", "app.py", "index.html", "style.css"],
+                    correctIndex: 2
+                }
+            ]
+        }];
+
+        function getQuizzes() {
+            const saved = localStorage.getItem('qb_quizzes');
+            if (!saved) {
+                localStorage.setItem('qb_quizzes', JSON.stringify(DEFAULT_QUIZZES));
+                return DEFAULT_QUIZZES;
+            }
+            return JSON.parse(saved);
+        }
+
+        function saveQuizzesDB(list) {
+            localStorage.setItem('qb_quizzes', JSON.stringify(list));
+        }
+
+        function getHistory() {
+            return JSON.parse(localStorage.getItem('qb_history') || '[]');
+        }
+
+        function saveHistoryRecord(rec) {
+            const h = getHistory();
+            h.unshift(rec);
+            localStorage.setItem('qb_history', JSON.stringify(h));
+        }
+
+        // O'yin holati
+        let role = null; // 'teacher' | 'student'
+        let roomPin = null;
+        let myId = 'u-' + Math.random().toString(36).slice(2, 8);
+        let myName = '';
+        let myScore = 0;
+        let myStreak = 0;
+
+        // O'qituvchi xona xotirasi
+        let hostState = {
+            quiz: null,
+            qIndex: -1,
+            qStartTime: 0,
+            timer: null,
+            players: {} // { id: { id, name, score, correctCount, answered, lastEarned, streak } }
+        };
 
         const kahootStyles = [
             { cls: 'btn-red', icon: '▲' },
@@ -452,24 +267,119 @@ const HTML_UI = `<!DOCTYPE html>
             document.getElementById(id).classList.remove('hidden');
         }
 
-        // --- O'QITUVCHI ---
-        async function openTeacher() {
-            role = 'teacher';
-            showView('view-teacher');
-            loadQuizzes();
+        function broadcast(pin, event, payload) {
+            client.publish(TOPIC_PREFIX + pin, JSON.stringify({ event, payload, sender: myId }));
         }
 
-        async function loadQuizzes() {
-            const res = await fetch('/api/data');
-            const { quizzes } = await res.json();
-            document.getElementById('quizzes-grid').innerHTML = quizzes.map(q => `
+        // --- XABARLARNI QABUL QILISH ---
+        client.on('message', (topic, message) => {
+            if (topic !== TOPIC_PREFIX + roomPin) return;
+            const { event, payload, sender } = JSON.parse(message.toString());
+
+            // O'QITUVCHI QABUL QILADIGAN HODISALAR
+            if (role === 'teacher') {
+                if (event === 'player_join') {
+                    if (hostState.qIndex !== -1) return;
+                    hostState.players[payload.id] = {
+                        id: payload.id,
+                        name: payload.name,
+                        score: 0,
+                        correctCount: 0,
+                        answered: false,
+                        lastEarned: 0,
+                        streak: 0
+                    };
+                    const list = Object.values(hostState.players);
+                    renderLobbyPlayers(list);
+                    broadcast(roomPin, 'room_sync', { quizTitle: hostState.quiz.title, players: list });
+                }
+
+                if (event === 'player_answer') {
+                    const p = hostState.players[payload.id];
+                    if (!p || p.answered) return;
+                    p.answered = true;
+
+                    const q = hostState.quiz.questions[hostState.qIndex];
+                    const elapsed = (Date.now() - hostState.qStartTime) / 1000;
+                    const isCorrect = payload.optionIndex === q.correctIndex;
+
+                    if (isCorrect) {
+                        const ratio = Math.min(elapsed / q.timeLimit, 1);
+                        p.streak += 1;
+                        const bonus = p.streak > 1 ? (p.streak - 1) * 100 : 0;
+                        const earned = Math.round(q.points * (1 - ratio / 2)) + bonus;
+                        p.score += earned;
+                        p.correctCount += 1;
+                        p.lastEarned = earned;
+                    } else {
+                        p.streak = 0;
+                        p.lastEarned = 0;
+                    }
+
+                    broadcast(roomPin, 'answer_result_' + p.id, {
+                        isCorrect,
+                        earned: p.lastEarned,
+                        totalScore: p.score,
+                        streak: p.streak
+                    });
+
+                    const allPlayers = Object.values(hostState.players);
+                    const ansCount = allPlayers.filter(x => x.answered).length;
+                    document.getElementById('ans-count').textContent = ansCount + '/' + allPlayers.length;
+
+                    if (ansCount >= allPlayers.length && allPlayers.length > 0) {
+                        clearInterval(hostState.timer);
+                        finishCurrentQuestion();
+                    }
+                }
+            }
+
+            // TALABA QABUL QILADIGAN HODISALAR
+            if (role === 'student') {
+                if (event === 'room_sync') {
+                    document.getElementById('lobby-title').textContent = payload.quizTitle;
+                    renderLobbyPlayers(payload.players);
+                }
+                if (event === 'new_question') {
+                    renderQuestionUI(payload);
+                }
+                if (event === 'timer_tick') {
+                    document.getElementById('game-timer').textContent = payload.timeLeft;
+                }
+                if (event === 'answer_result_' + myId) {
+                    myScore = payload.totalScore;
+                    document.getElementById('my-score').textContent = myScore;
+                    const box = document.getElementById('student-wait-box');
+                    box.innerHTML = payload.isCorrect
+                        ? '<div class="bg-emerald-600 p-6 rounded-3xl inline-block px-12 shadow-2xl"><div class="text-4xl mb-2">✅</div><p class="text-2xl font-black">To\'g\'ri!</p><p class="font-bold mt-1">+' + payload.earned + ' ball ' + (payload.streak > 1 ? '🔥 ' + payload.streak + 'x seriya!' : '') + '</p></div>'
+                        : '<div class="bg-rose-600 p-6 rounded-3xl inline-block px-12 shadow-2xl"><div class="text-4xl mb-2">❌</div><p class="text-2xl font-black">Noto\'g\'ri!</p><p class="font-bold mt-1">Keyingi savolda omad!</p></div>';
+                }
+                if (event === 'question_ended') {
+                    renderScoreboardUI(payload);
+                }
+                if (event === 'battle_finished') {
+                    renderPodiumUI(payload);
+                }
+            }
+        });
+
+        // --- O'QITUVCHI FUNKSIYALARI ---
+        function openTeacher() {
+            role = 'teacher';
+            showView('view-teacher');
+            renderQuizzesList();
+        }
+
+        function renderQuizzesList() {
+            const list = getQuizzes();
+            document.getElementById('quizzes-grid').innerHTML = list.map(q => `
                 <div class="bg-white text-slate-900 p-5 rounded-2xl shadow-xl flex flex-col justify-between gap-4">
                     <div>
                         <span class="bg-purple-100 text-purple-800 text-xs font-black px-3 py-1 rounded-full">${q.questions.length} savol</span>
                         <h3 class="text-xl font-black mt-2">${q.title}</h3>
                         <p class="text-xs text-slate-500 font-bold">Muallif: ${q.teacherName}</p>
                     </div>
-                    <button onclick="createRoom('${q.id}', '${q.teacherName}')" class="w-full bg-purple-700 hover:bg-purple-600 text-white font-black py-3 rounded-xl kahoot-card">
+                    <button onclick="startRoom('${q.id}')" class="w-full bg-purple-700 hover:bg-purple-600 text-white font-black py-3 rounded-xl kahoot-card">
                         ▶ Bellashuvni Ochish
                     </button>
                 </div>
@@ -507,7 +417,7 @@ const HTML_UI = `<!DOCTYPE html>
             box.appendChild(div);
         }
 
-        async function saveQuiz() {
+        function saveQuiz() {
             const title = document.getElementById('q-title').value.trim();
             const teacherName = document.getElementById('q-teacher').value.trim() || "O'qituvchi";
             const questions = [];
@@ -524,68 +434,124 @@ const HTML_UI = `<!DOCTYPE html>
 
             if (!title || !questions.length) return showToast("Barcha maydonlarni to'ldiring!");
 
-            await fetch('/api/quizzes', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ title, teacherName, questions })
-            });
+            const list = getQuizzes();
+            list.unshift({ id: 'q-' + Date.now(), title, teacherName, questions });
+            saveQuizzesDB(list);
+
             document.getElementById('new-quiz-form').classList.add('hidden');
             document.getElementById('q-builder-list').innerHTML = '';
-            loadQuizzes();
-            showToast("Quiz muvaffaqiyatli yaratildi!");
+            renderQuizzesList();
+            showToast("Yangi quiz saqlandi!");
         }
 
-        function createRoom(quizId, teacherName) {
-            socket.emit('create_room', { quizId, teacherName });
+        function startRoom(quizId) {
+            const quiz = getQuizzes().find(q => q.id === quizId);
+            if (!quiz) return;
+
+            roomPin = Math.floor(100000 + Math.random() * 900000).toString();
+            hostState = { quiz, qIndex: -1, qStartTime: 0, timer: null, players: {} };
+
+            client.subscribe(TOPIC_PREFIX + roomPin);
+            showView('view-lobby');
+            document.getElementById('lobby-pin').textContent = roomPin;
+            document.getElementById('lobby-title').textContent = quiz.title;
+            document.getElementById('btn-start-game').classList.remove('hidden');
         }
 
-        function nextQuestion() {
-            socket.emit('next_question', { pin });
+        function teacherNextQuestion() {
+            hostState.qIndex++;
+            if (hostState.qIndex >= hostState.quiz.questions.length) {
+                const leaderboard = Object.values(hostState.players).sort((a, b) => b.score - a.score);
+                saveHistoryRecord({
+                    pin: roomPin,
+                    quizTitle: hostState.quiz.title,
+                    finishedAt: new Date().toISOString(),
+                    participantsCount: leaderboard.length,
+                    results: leaderboard.map((p, i) => ({ rank: i + 1, name: p.name, score: p.score }))
+                });
+                const payload = { quizTitle: hostState.quiz.title, leaderboard };
+                broadcast(roomPin, 'battle_finished', payload);
+                renderPodiumUI(payload);
+                return;
+            }
+
+            const q = hostState.quiz.questions[hostState.qIndex];
+            hostState.qStartTime = Date.now();
+            Object.values(hostState.players).forEach(p => { p.answered = false; p.lastEarned = 0; });
+
+            const qPayload = {
+                questionNumber: hostState.qIndex + 1,
+                totalQuestions: hostState.quiz.questions.length,
+                text: q.text,
+                options: q.options,
+                timeLimit: q.timeLimit
+            };
+
+            broadcast(roomPin, 'new_question', qPayload);
+            renderQuestionUI(qPayload);
+
+            let timeLeft = q.timeLimit;
+            clearInterval(hostState.timer);
+            hostState.timer = setInterval(() => {
+                timeLeft--;
+                broadcast(roomPin, 'timer_tick', { timeLeft });
+                document.getElementById('game-timer').textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(hostState.timer);
+                    finishCurrentQuestion();
+                }
+            }, 1000);
         }
 
-        // --- TALABA ---
+        function finishCurrentQuestion() {
+            const q = hostState.quiz.questions[hostState.qIndex];
+            const leaderboard = Object.values(hostState.players).sort((a, b) => b.score - a.score);
+            const payload = {
+                correctOption: q.options[q.correctIndex],
+                leaderboard,
+                isLastQuestion: hostState.qIndex + 1 >= hostState.quiz.questions.length
+            };
+            broadcast(roomPin, 'question_ended', payload);
+            renderScoreboardUI(payload);
+        }
+
+        // --- TALABA FUNKSIYALARI ---
         function joinGame() {
             const p = document.getElementById('pin-input').value.trim();
             const name = document.getElementById('name-input').value.trim();
             if (!p || !name) return showToast("PIN-kod va ismingizni kiriting!");
+
             role = 'student';
-            socket.emit('join_room', { pin: p, studentName: name });
+            roomPin = p;
+            myName = name;
+            myScore = 0;
+
+            client.subscribe(TOPIC_PREFIX + roomPin, () => {
+                broadcast(roomPin, 'player_join', { id: myId, name: myName });
+            });
+
+            showView('view-lobby');
+            document.getElementById('lobby-pin').textContent = roomPin;
+            document.getElementById('lobby-title').textContent = "Xonaga ulanildi! O'qituvchi boshlashini kuting...";
         }
 
         function sendAnswer(idx) {
             document.getElementById('game-options').classList.add('hidden');
             const waitBox = document.getElementById('student-wait-box');
             waitBox.classList.remove('hidden');
-            waitBox.innerHTML = '<div class="text-4xl animate-bounce">⏳</div><p class="text-xl font-black">Javob qabul qilindi! Boshqalar kutilmoqda...</p>';
-            socket.emit('submit_answer', { pin, optionIndex: idx });
+            waitBox.innerHTML = '<div class="text-4xl animate-bounce">⏳</div><p class="text-xl font-black">Javob yuborildi! Boshqalar kutilmoqda...</p>';
+            broadcast(roomPin, 'player_answer', { id: myId, optionIndex: idx });
         }
 
-        // --- SOCKET EVENTS ---
-        socket.on('error_msg', showToast);
-
-        socket.on('room_created', (d) => {
-            pin = d.pin;
-            showView('view-lobby');
-            document.getElementById('lobby-pin').textContent = d.pin;
-            document.getElementById('lobby-title').textContent = d.quizTitle;
-            document.getElementById('btn-start-game').classList.remove('hidden');
-        });
-
-        socket.on('joined_success', (d) => {
-            pin = d.pin;
-            showView('view-lobby');
-            document.getElementById('lobby-pin').textContent = d.pin;
-            document.getElementById('lobby-title').textContent = d.quizTitle + ' — Siz o\\'yindasiz!';
-        });
-
-        socket.on('update_players', (players) => {
+        // --- UI RENDERERLAR ---
+        function renderLobbyPlayers(players) {
             document.getElementById('lobby-count').textContent = players.length;
             document.getElementById('lobby-players').innerHTML = players.map(p =>
                 '<span class="bg-white text-purple-950 font-black px-5 py-2.5 rounded-xl shadow-md pop-in">' + p.name + '</span>'
             ).join('');
-        });
+        }
 
-        socket.on('new_question', (d) => {
+        function renderQuestionUI(d) {
             showView('view-game');
             document.getElementById('game-q-num').textContent = d.questionNumber + ' / ' + d.totalQuestions;
             document.getElementById('game-timer').textContent = d.timeLimit;
@@ -599,7 +565,7 @@ const HTML_UI = `<!DOCTYPE html>
                 document.getElementById('badge-student').classList.remove('hidden');
             } else {
                 document.getElementById('badge-teacher').classList.remove('hidden');
-                document.getElementById('ans-count').textContent = '0/' + document.getElementById('lobby-count').textContent;
+                document.getElementById('ans-count').textContent = '0/' + Object.keys(hostState.players).length;
             }
 
             optGrid.innerHTML = d.options.map((opt, i) => {
@@ -609,25 +575,9 @@ const HTML_UI = `<!DOCTYPE html>
                     '<span class="text-3xl w-10 text-center">' + st.icon + '</span>' +
                     '<span>' + opt + '</span></button>';
             }).join('');
-        });
+        }
 
-        socket.on('timer_tick', ({ timeLeft }) => {
-            document.getElementById('game-timer').textContent = timeLeft;
-        });
-
-        socket.on('answer_progress', ({ answeredCount, totalPlayers }) => {
-            document.getElementById('ans-count').textContent = answeredCount + '/' + totalPlayers;
-        });
-
-        socket.on('answer_received', (d) => {
-            document.getElementById('my-score').textContent = d.totalScore;
-            const waitBox = document.getElementById('student-wait-box');
-            waitBox.innerHTML = d.isCorrect
-                ? '<div class="bg-emerald-600 p-6 rounded-3xl inline-block px-12 shadow-2xl"><div class="text-4xl mb-2">✅</div><p class="text-2xl font-black">To\\'g\\'ri!</p><p class="font-bold mt-1">+' + d.earned + ' ball ' + (d.streak > 1 ? '🔥 ' + d.streak + 'x seriya!' : '') + '</p></div>'
-                : '<div class="bg-rose-600 p-6 rounded-3xl inline-block px-12 shadow-2xl"><div class="text-4xl mb-2">❌</div><p class="text-2xl font-black">Noto\\'g\\'ri!</p><p class="font-bold mt-1">Keyingi savolda omad!</p></div>';
-        });
-
-        socket.on('question_ended', (d) => {
+        function renderScoreboardUI(d) {
             showView('view-scoreboard');
             document.getElementById('sb-correct').textContent = d.correctOption;
 
@@ -640,21 +590,20 @@ const HTML_UI = `<!DOCTYPE html>
             document.getElementById('sb-list').innerHTML = d.leaderboard.slice(0, 7).map((p, i) =>
                 '<div class="flex justify-between items-center bg-white text-slate-900 px-5 py-3 rounded-xl font-black">' +
                 '<div class="flex items-center gap-3"><span class="text-purple-700">#' + (i + 1) + '</span><span>' + p.name + '</span></div>' +
-                '<div class="text-right"><span>' + p.score + '</span>' +
+                '<div><span>' + p.score + '</span>' +
                 (p.lastEarned > 0 ? '<span class="text-xs text-emerald-600 ml-2">+' + p.lastEarned + '</span>' : '') +
                 '</div></div>'
             ).join('');
-        });
+        }
 
-        socket.on('battle_finished', ({ quizTitle, leaderboard }) => {
+        function renderPodiumUI(d) {
             showView('view-podium');
-            document.getElementById('podium-title').textContent = quizTitle;
+            document.getElementById('podium-title').textContent = d.quizTitle;
 
-            // Kahoot Podium tartibi: 2-o'rin (chapda), 1-o'rin (o'rtada baland), 3-o'rin (o'ngda)
             const order = [
-                { p: leaderboard[1], rank: 2, h: 'h-36', bg: 'bg-slate-300 text-slate-900', medal: '🥈' },
-                { p: leaderboard[0], rank: 1, h: 'h-48', bg: 'bg-yellow-400 text-slate-950', medal: '🥇' },
-                { p: leaderboard[2], rank: 3, h: 'h-28', bg: 'bg-amber-600 text-white', medal: '🥉' }
+                { p: d.leaderboard[1], h: 'h-36', bg: 'bg-slate-300 text-slate-900', medal: '🥈' },
+                { p: d.leaderboard[0], h: 'h-48', bg: 'bg-yellow-400 text-slate-950', medal: '🥇' },
+                { p: d.leaderboard[2], h: 'h-28', bg: 'bg-amber-600 text-white', medal: '🥉' }
             ];
 
             document.getElementById('podium-stage').innerHTML = order.map(item => {
@@ -667,19 +616,18 @@ const HTML_UI = `<!DOCTYPE html>
                     '</div></div>';
             }).join('');
 
-            document.getElementById('podium-rest').innerHTML = leaderboard.slice(3).map((p, i) =>
+            document.getElementById('podium-rest').innerHTML = d.leaderboard.slice(3).map((p, i) =>
                 '<div class="bg-white/10 px-4 py-2 rounded-xl flex justify-between font-bold text-sm">' +
                 '<span>#' + (i + 4) + ' ' + p.name + '</span><span>' + p.score + ' ball</span></div>'
             ).join('');
-        });
+        }
 
-        async function openHistory() {
+        function openHistory() {
             showView('view-history');
-            const res = await fetch('/api/data');
-            const { history } = await res.json();
+            const history = getHistory();
             const box = document.getElementById('history-container');
             if (!history.length) {
-                box.innerHTML = '<p class="text-purple-300">Hali o\\'yinlar tarixi mavjud emas.</p>';
+                box.innerHTML = '<p class="text-purple-300">Hali o\'yinlar tarixi mavjud emas.</p>';
                 return;
             }
             box.innerHTML = history.map(h =>
@@ -693,9 +641,4 @@ const HTML_UI = `<!DOCTYPE html>
         }
     </script>
 </body>
-</html>`;
-
-app.get('/', (req, res) => res.send(HTML_UI));
-
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('🚀 Quiz Battle (Kahoot Edition) ishga tushdi: http://localhost:' + PORT));
+</html>
