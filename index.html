@@ -3,335 +3,604 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Quiz Battle Pro — Interaktiv Test Platformasi</title>
+    <title>EduArena — 4 Rejimli Onlayn Test va Bellashuv Platformasi</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+
         body {
-            font-family: 'Inter', sans-serif;
-            background: radial-gradient(circle at 15% 15%, #311068 0%, #12092b 45%, #070b19 100%);
-            color: #f8fafc;
-            overflow-x: hidden;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            transition: background 0.35s ease, color 0.35s ease;
         }
-        .glass {
+
+        /* 5 XIL MUHIT MAVZULARI */
+        body.theme-home {
+            background: linear-gradient(135deg, #0b1120 0%, #111c3a 50%, #0f172a 100%);
+            color: #f8fafc;
+        }
+        body.theme-kahoot {
+            background: radial-gradient(circle at top, #5b21b6 0%, #3b0764 60%, #1e0538 100%);
+            color: #ffffff;
+        }
+        body.theme-exam {
+            background: #f1f5f9;
+            color: #0f172a;
+        }
+        body.theme-mastery {
+            background: linear-gradient(180deg, #ecfdf5 0%, #f0fdf4 100%);
+            color: #064e3b;
+        }
+        body.theme-team {
+            background: radial-gradient(circle at top, #1e1b4b 0%, #090d1f 70%);
+            color: #f8fafc;
+        }
+
+        .glass-dark {
             background: rgba(255, 255, 255, 0.06);
             backdrop-filter: blur(14px);
             border: 1px solid rgba(255, 255, 255, 0.12);
         }
-        .opt-card {
-            transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.15s ease;
-            border: 2px solid rgba(255,255,255,0.12);
+
+        /* KAHOOT 3D TUGMALARI */
+        .k-btn {
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3);
+            transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
         }
-        .opt-card:hover:not(:disabled) {
-            transform: translateY(-3px);
-            border-color: rgba(255,255,255,0.45);
-            box-shadow: 0 12px 24px -8px rgba(0,0,0,0.45);
+        .k-btn:hover:not(:disabled) { filter: brightness(1.08); }
+        .k-btn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0,0,0,0.3); }
+        .k-red { background: #e21b3c; }
+        .k-blue { background: #1368ce; }
+        .k-yellow { background: #d89e00; }
+        .k-green { background: #26890c; }
+
+        /* DUOLINGO TUGMALARI */
+        .duo-btn {
+            box-shadow: 0 4px 0 #cbd5e1;
+            transition: all 0.1s ease;
         }
-        .opt-card:active:not(:disabled) { transform: translateY(1px); }
-        .opt-a { background: linear-gradient(135deg, rgba(239,68,68,0.22), rgba(185,28,28,0.35)); }
-        .opt-b { background: linear-gradient(135deg, rgba(59,130,246,0.22), rgba(29,78,216,0.35)); }
-        .opt-c { background: linear-gradient(135deg, rgba(245,158,11,0.22), rgba(180,83,9,0.35)); }
-        .opt-d { background: linear-gradient(135deg, rgba(16,185,129,0.22), rgba(4,120,87,0.35)); }
-        @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+        .duo-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #cbd5e1; }
+        .duo-green-btn {
+            background: #16a34a;
+            color: white;
+            box-shadow: 0 4px 0 #15803d;
+        }
+        .duo-green-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #15803d; }
+
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
         .fade-up { animation: fadeUp 0.25s ease-out forwards; }
-        .mode-btn.active { border-color: #facc15; background: rgba(250, 204, 21, 0.15); }
+
+        @keyframes pulseUrgent {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.09); }
+        }
+        .urgent { animation: pulseUrgent 0.5s infinite; background: #e11d48 !important; border-color: #facc15 !important; }
+
+        .mode-card.selected {
+            border-color: #38bdf8;
+            background: rgba(56, 189, 248, 0.14);
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+        }
     </style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="theme-home flex flex-col">
 
     <!-- NAVBAR -->
-    <header class="bg-black/35 backdrop-blur-md px-5 py-3.5 flex justify-between items-center border-b border-white/10 sticky top-0 z-30">
-        <div onclick="goHome()" class="cursor-pointer flex items-center gap-2.5 select-none">
-            <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center font-black text-white shadow-lg">Q</div>
-            <span class="text-xl font-black tracking-tight">Quiz<span class="text-yellow-400">Battle</span></span>
-            <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" title="Serverga ulanmoqda..."></span>
-            <span id="nav-mode" class="hidden text-xs font-bold px-2.5 py-0.5 rounded-full bg-violet-500/25 border border-violet-400/30 text-violet-200"></span>
+    <header id="main-navbar" class="sticky top-0 z-30 px-5 py-3 flex justify-between items-center border-b border-white/10 bg-slate-950/60 backdrop-blur-md text-white">
+        <div onclick="confirmGoHome()" class="cursor-pointer flex items-center gap-2.5 select-none">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center font-extrabold text-slate-950 text-lg shadow-lg">E</div>
+            <div>
+                <div class="font-extrabold text-lg leading-none tracking-tight">Edu<span class="text-sky-400">Arena</span></div>
+                <div class="text-[10px] text-slate-400 font-semibold">4-in-1 Test Platformasi</div>
+            </div>
+            <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse ml-1" title="Real-time tarmoqqa ulanmoqda..."></span>
+            <span id="nav-mode-badge" class="hidden text-xs font-bold px-2.5 py-1 rounded-lg bg-white/10 text-sky-300"></span>
         </div>
         <div class="flex items-center gap-2">
-            <button onclick="goHome()" class="glass hover:bg-white/15 px-3.5 py-1.5 rounded-xl text-xs font-bold">Bosh sahifa</button>
-            <button onclick="openHistory()" class="glass hover:bg-white/15 px-3.5 py-1.5 rounded-xl text-xs font-bold">📊 Tarix</button>
+            <button id="btn-sound" onclick="toggleSound()" class="bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl text-xs font-bold" title="Ovoz effektlari">🔊</button>
+            <button onclick="confirmGoHome()" class="bg-white/10 hover:bg-white/20 px-3.5 py-1.5 rounded-xl text-xs font-bold">Bosh sahifa</button>
+            <button onclick="openHistory()" class="bg-white/10 hover:bg-white/20 px-3.5 py-1.5 rounded-xl text-xs font-bold">📊 Tarix</button>
         </div>
     </header>
 
-    <!-- O'QITUVCHI E'LONI -->
-    <div id="teacher-banner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 w-[92%] max-w-2xl bg-yellow-400 text-slate-950 px-5 py-3 rounded-2xl shadow-2xl z-50 flex items-center justify-between gap-3 fade-up">
+    <!-- O'QITUVCHI E'LON BANNERI -->
+    <div id="teacher-banner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 w-[92%] max-w-2xl bg-amber-400 text-slate-950 px-5 py-3 rounded-2xl shadow-2xl z-50 flex items-center justify-between gap-3 border-2 border-white fade-up">
         <div class="flex items-center gap-3">
             <span class="text-xl">📢</span>
             <div>
-                <p class="text-[10px] font-black uppercase opacity-70">O'qituvchi xabari</p>
+                <p class="text-[10px] font-extrabold uppercase opacity-75">O'qituvchi e'loni</p>
                 <p id="teacher-banner-text" class="font-bold text-sm"></p>
             </div>
         </div>
         <button onclick="this.parentElement.classList.add('hidden')" class="font-black px-2">✕</button>
     </div>
 
+    <!-- TOAST -->
     <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 bg-rose-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-2xl hidden z-50"></div>
 
     <main class="flex-grow flex flex-col items-center justify-center p-4 md:p-6">
 
-        <!-- 1. BOSH SAHIFA -->
-        <section id="view-home" class="w-full max-w-md space-y-6 text-center fade-up">
-            <div class="space-y-2">
-                <span class="inline-block text-xs font-bold uppercase tracking-widest text-violet-300 bg-violet-500/15 border border-violet-400/25 px-3 py-1 rounded-full">Interaktiv Test Platformasi</span>
-                <h1 class="text-4xl font-black tracking-tight">Sessiyaga ulanish</h1>
-                <p class="text-slate-400 text-sm">O'qituvchi bergan 6 xonali PIN-kodni kiriting</p>
+        <!-- ======================================================= -->
+        <!-- 1. YANGI BOSH SAHIFA (ZAMONAVIY SPLIT-SCREEN DIZAYN)    -->
+        <!-- ======================================================= -->
+        <section id="view-home" class="w-full max-w-5xl grid lg:grid-cols-12 gap-8 items-center fade-up">
+            <!-- Chap qism: Platforma haqida va 4 rejim -->
+            <div class="lg:col-span-7 space-y-6 text-left">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold">
+                    <span>⚡ Real-time sinxron platforma</span>
+                </div>
+                <h1 class="text-4xl md:text-5xl font-extrabold leading-tight tracking-tight text-white">
+                    Bilimlarni sinashning <span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-indigo-400 to-emerald-400">4 xil zamonaviy</span> usuli
+                </h1>
+                <p class="text-slate-400 text-sm md:text-base max-w-xl">
+                    O'qituvchi PDF testni yuklaydi va dars maqsadiga qarab kerakli tizimni tanlaydi — jonli o'yindan tortib rasmiy imtihongacha hammasi bir joyda.
+                </p>
+
+                <div class="grid grid-cols-2 gap-3 pt-1">
+                    <div class="glass-dark p-3.5 rounded-2xl">
+                        <div class="text-lg">🎮 <span class="font-extrabold text-sm text-white">Sof Kahoot!</span></div>
+                        <p class="text-[11px] text-slate-400 mt-1">Tezkor ball, seriya bonusi va jonli podium</p>
+                    </div>
+                    <div class="glass-dark p-3.5 rounded-2xl">
+                        <div class="text-lg">🏛️ <span class="font-extrabold text-sm text-white">HEMIS / DTM</span></div>
+                        <p class="text-[11px] text-slate-400 mt-1">Rasmiy oq imtihon, navigator va Excel hisobot</p>
+                    </div>
+                    <div class="glass-dark p-3.5 rounded-2xl">
+                        <div class="text-lg">🦉 <span class="font-extrabold text-sm text-white">Xatosiz Mashq</span></div>
+                        <p class="text-[11px] text-slate-400 mt-1">Duolingo uslubi: xatolar qayta ishlanadi</p>
+                    </div>
+                    <div class="glass-dark p-3.5 rounded-2xl">
+                        <div class="text-lg">🛡️ <span class="font-extrabold text-sm text-white">Jamoaviy Jang</span></div>
+                        <p class="text-[11px] text-slate-400 mt-1">Guruh vs Guruh musobaqasi va MVP</p>
+                    </div>
+                </div>
             </div>
 
-            <div class="glass p-6 rounded-3xl shadow-2xl space-y-3.5 text-left">
-                <div>
-                    <label class="text-xs font-bold text-slate-300 ml-1">Sessiya PIN-kodi</label>
-                    <input id="pin-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000"
-                        class="mt-1 w-full bg-slate-950/70 border border-white/15 focus:border-violet-400 rounded-2xl py-3.5 text-center text-2xl font-black tracking-[0.25em] outline-none">
-                </div>
-                <div>
-                    <label class="text-xs font-bold text-slate-300 ml-1">Ism va familiyangiz</label>
-                    <input id="name-input" type="text" maxlength="24" placeholder="Masalan: Ali Valiyev"
-                        class="mt-1 w-full bg-slate-950/70 border border-white/15 focus:border-violet-400 rounded-2xl px-4 py-3 text-base font-bold outline-none">
-                </div>
-                <button onclick="joinGame()" class="w-full bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white font-extrabold py-3.5 rounded-2xl text-base shadow-lg transition">
-                    Sessiyaga kirish →
-                </button>
-            </div>
+            <!-- O'ng qism: Talaba / O'qituvchi kirish kartasi -->
+            <div class="lg:col-span-5">
+                <div class="bg-slate-900/90 border border-slate-700/80 p-6 md:p-7 rounded-3xl shadow-2xl space-y-5">
+                    <!-- Rol tanlash tablari -->
+                    <div class="grid grid-cols-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800">
+                        <button id="tab-student" onclick="switchLoginTab('student')" class="py-2.5 rounded-xl text-sm font-extrabold bg-sky-500 text-slate-950 transition">
+                            🎒 Talaba
+                        </button>
+                        <button id="tab-teacher" onclick="switchLoginTab('teacher')" class="py-2.5 rounded-xl text-sm font-extrabold text-slate-400 hover:text-white transition">
+                            🎓 O'qituvchi
+                        </button>
+                    </div>
 
-            <button onclick="openTeacher()" class="text-sm font-bold text-violet-300 hover:text-white transition">
-                🎓 O'qituvchi boshqaruv paneliga o'tish →
-            </button>
+                    <!-- TALABA KIRISH FORMASI -->
+                    <form id="form-student-login" onsubmit="event.preventDefault(); joinGame();" class="space-y-4">
+                        <div>
+                            <label class="text-xs font-bold text-slate-400 ml-1">Xona kodi (6 xonali PIN)</label>
+                            <input id="pin-input" type="text" inputmode="numeric" maxlength="6" placeholder="123456"
+                                class="mt-1.5 w-full bg-slate-950 border border-slate-700 focus:border-sky-400 rounded-2xl py-3.5 text-center text-2xl font-extrabold tracking-[0.25em] text-white outline-none transition">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-slate-400 ml-1">Ism va familiyangiz</label>
+                            <input id="name-input" type="text" maxlength="26" placeholder="Masalan: Jasur Karimov"
+                                class="mt-1.5 w-full bg-slate-950 border border-slate-700 focus:border-sky-400 rounded-2xl px-4 py-3 text-sm font-bold text-white outline-none transition">
+                        </div>
+                        <button type="submit" class="w-full bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white font-extrabold py-3.5 rounded-2xl text-base shadow-lg transition">
+                            Xonaga kirish →
+                        </button>
+                    </form>
+
+                    <!-- O'QITUVCHI MAXSUS KOD BILAN KIRISH FORMASI -->
+                    <form id="form-teacher-login" onsubmit="event.preventDefault(); loginTeacher();" class="hidden space-y-4">
+                        <div class="bg-indigo-500/10 border border-indigo-400/25 p-3.5 rounded-2xl text-xs text-indigo-200 leading-relaxed">
+                            O'qituvchi paneli himoyalangan. Kirish uchun maxsus o'qituvchi kodini kiriting.
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-slate-400 ml-1">O'qituvchi maxsus kodi</label>
+                            <input id="teacher-code-input" type="password" inputmode="numeric" maxlength="12" placeholder="••••"
+                                class="mt-1.5 w-full bg-slate-950 border border-slate-700 focus:border-indigo-400 rounded-2xl py-3.5 text-center text-2xl font-extrabold tracking-[0.3em] text-white outline-none transition">
+                        </div>
+                        <button type="submit" class="w-full bg-gradient-to-r from-indigo-500 to-violet-500 hover:brightness-110 text-white font-extrabold py-3.5 rounded-2xl text-base shadow-lg transition">
+                            🔓 Panelni ochish
+                        </button>
+                    </form>
+                </div>
+            </div>
         </section>
 
-        <!-- 2. O'QITUVCHI PANELI -->
+        <!-- ======================================================= -->
+        <!-- 2. O'QITUVCHI STUDIYASI                                 -->
+        <!-- ======================================================= -->
         <section id="view-teacher" class="hidden w-full max-w-5xl space-y-6 fade-up">
-            <div class="flex flex-wrap justify-between items-center gap-4 glass p-5 rounded-3xl">
+            <div class="flex flex-wrap justify-between items-center gap-4 glass-dark p-5 rounded-3xl">
                 <div>
-                    <h2 class="text-2xl font-black">O'qituvchi Studiyasi</h2>
-                    <p class="text-slate-400 text-sm">PDF/TXT dan yuklang, qo'lda tuzing yoki jonli xona oching</p>
+                    <h2 class="text-2xl font-extrabold text-white">🎓 O'qituvchi Boshqaruv Paneli</h2>
+                    <p class="text-slate-400 text-xs md:text-sm">PDF/TXT test yuklang, 4 ta dasturdan birini tanlang va boshlang</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <input type="file" id="file-import-input" accept=".pdf,.txt" class="hidden" onchange="handleFileImport(event)">
-                    <button onclick="document.getElementById('file-import-input').click()" class="bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-sm">
-                        📄 PDF / TXT dan Yuklash
+                    <button onclick="document.getElementById('file-import-input').click()" class="bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-xs md:text-sm">
+                        📄 PDF / TXT Yuklash
                     </button>
-                    <button onclick="startLiveRoom()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-sm">
-                        ⚡ Jonli Xona
+                    <button onclick="openBuilder()" class="bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-xs md:text-sm">
+                        + Qo'lda Test Tuzish
                     </button>
-                    <button onclick="openBuilder()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-sm">
-                        + Yangi Test
+                    <button onclick="changeTeacherCode()" class="bg-white/10 hover:bg-white/20 text-slate-200 font-bold px-3.5 py-2.5 rounded-xl text-xs" title="O'qituvchi kodini o'zgartirish">
+                        🔑 Kodni o'zgartirish
                     </button>
                 </div>
             </div>
 
-            <!-- REJIM TANLASH -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <button type="button" onclick="selectMode('game', this)" class="mode-btn active glass text-left p-4 rounded-2xl border-2 border-transparent transition">
-                    <div class="font-extrabold text-sm">🎮 Bellashuv (Kahoot)</div>
-                    <p class="text-xs text-slate-400 mt-1">Tezlikka qarab ball, jonli reyting va grafik</p>
-                </button>
-                <button type="button" onclick="selectMode('exam', this)" class="mode-btn glass text-left p-4 rounded-2xl border-2 border-transparent transition">
-                    <div class="font-extrabold text-sm">🎓 Jiddiy Imtihon</div>
-                    <p class="text-xs text-slate-400 mt-1">Barcha savollar bir varaqada, yakuniy foiz va 5 ballik baho</p>
-                </button>
-                <button type="button" onclick="selectMode('study', this)" class="mode-btn glass text-left p-4 rounded-2xl border-2 border-transparent transition">
-                    <div class="font-extrabold text-sm">💬 Muhokama (Vaqtsiz)</div>
-                    <p class="text-xs text-slate-400 mt-1">Taymersiz, chat orqali tahlil va tushuntirish bilan</p>
-                </button>
+            <!-- 4 XIL TEST DASTURI TANLOVI -->
+            <div class="space-y-2">
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400 ml-1">1-qadam: Test o'tkazish dasturini tanlang</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <button type="button" onclick="selectMode('kahoot', this)" class="mode-card selected glass-dark text-left p-4 rounded-2xl border-2 border-transparent transition">
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-2xl">🎮</span>
+                            <span class="text-[10px] font-extrabold bg-purple-500/30 text-purple-200 px-2 py-0.5 rounded-full">O'YIN</span>
+                        </div>
+                        <div class="font-extrabold text-sm text-white">Sof Kahoot!</div>
+                        <p class="text-[11px] text-slate-400 mt-1">Rangli tugmalar, tezlik bonusi, grafik va podium</p>
+                    </button>
+
+                    <button type="button" onclick="selectMode('exam', this)" class="mode-card glass-dark text-left p-4 rounded-2xl border-2 border-transparent transition">
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-2xl">🏛️</span>
+                            <span class="text-[10px] font-extrabold bg-slate-500/30 text-slate-200 px-2 py-0.5 rounded-full">RASMIY</span>
+                        </div>
+                        <div class="font-extrabold text-sm text-white">HEMIS / DTM Imtihon</div>
+                        <p class="text-[11px] text-slate-400 mt-1">Oq dizayn, savol navigatori, 5 ballik baho va CSV</p>
+                    </button>
+
+                    <button type="button" onclick="selectMode('mastery', this)" class="mode-card glass-dark text-left p-4 rounded-2xl border-2 border-transparent transition">
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-2xl">🦉</span>
+                            <span class="text-[10px] font-extrabold bg-emerald-500/30 text-emerald-200 px-2 py-0.5 rounded-full">MASHQ</span>
+                        </div>
+                        <div class="font-extrabold text-sm text-white">Xatosiz O'zlashtirish</div>
+                        <p class="text-[11px] text-slate-400 mt-1">Duolingo uslubi: xato savollar oxirida qaytadi</p>
+                    </button>
+
+                    <button type="button" onclick="selectMode('team', this)" class="mode-card glass-dark text-left p-4 rounded-2xl border-2 border-transparent transition">
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-2xl">🛡️</span>
+                            <span class="text-[10px] font-extrabold bg-amber-500/30 text-amber-200 px-2 py-0.5 rounded-full">JAMOA</span>
+                        </div>
+                        <div class="font-extrabold text-sm text-white">Jamoaviy Jang</div>
+                        <p class="text-[11px] text-slate-400 mt-1">Guruh vs Guruh hisobi, jamoa poygasi va MVP</p>
+                    </button>
+                </div>
             </div>
 
-            <!-- YANGI TEST TUZISH / PDF TAHRIRLASH FORMASI -->
-            <div id="quiz-builder" class="hidden glass p-6 rounded-3xl space-y-4">
+            <!-- TEST MUHARRIRI (PDF / QO'LDA) -->
+            <div id="quiz-builder" class="hidden glass-dark p-6 rounded-3xl space-y-4">
                 <div class="flex flex-wrap justify-between items-center gap-2">
                     <div>
-                        <h3 class="text-lg font-black text-yellow-300">✍️ Test Muharriri</h3>
-                        <p id="import-status" class="text-xs text-emerald-300 hidden"></p>
+                        <h3 class="text-lg font-extrabold text-sky-300">✍️ Test Muharriri</h3>
+                        <p id="import-status" class="text-xs text-emerald-300 hidden mt-0.5"></p>
                     </div>
                     <button onclick="closeBuilder()" class="text-slate-400 hover:text-white text-sm font-bold">✕ Yopish</button>
                 </div>
-                <div class="grid md:grid-cols-2 gap-3">
-                    <input id="q-title" type="text" placeholder="Test mavzusi (masalan: Algoritmlar 1-mavzu)" class="bg-slate-950/70 border border-white/15 rounded-xl px-4 py-2.5 text-sm font-bold outline-none">
-                    <input id="q-teacher" type="text" placeholder="O'qituvchi ismi" class="bg-slate-950/70 border border-white/15 rounded-xl px-4 py-2.5 text-sm font-bold outline-none">
+                <div class="grid md:grid-cols-3 gap-3">
+                    <input id="q-title" type="text" placeholder="Test nomi (masalan: Ma'lumotlar bazasi)" class="md:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-bold text-white outline-none">
+                    <input id="q-teacher" type="text" placeholder="O'qituvchi F.I.Sh." class="bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-bold text-white outline-none">
                 </div>
-                <div id="q-builder-list" class="space-y-4 max-h-[52vh] overflow-y-auto pr-1"></div>
-                <div class="flex flex-wrap justify-between gap-2 pt-2 border-t border-white/10">
-                    <div class="flex flex-wrap gap-2">
-                        <button onclick="addQuestionBlock('mcq')" class="bg-violet-600/30 hover:bg-violet-600/50 border border-violet-400/30 text-xs font-bold px-3.5 py-2 rounded-xl">+ A/B/C/D</button>
-                        <button onclick="addQuestionBlock('tf')" class="bg-sky-600/30 hover:bg-sky-600/50 border border-sky-400/30 text-xs font-bold px-3.5 py-2 rounded-xl">+ To'g'ri / Noto'g'ri</button>
-                        <button onclick="addQuestionBlock('text')" class="bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/30 text-xs font-bold px-3.5 py-2 rounded-xl">+ Yozma Javob</button>
-                    </div>
-                    <button onclick="saveQuiz()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-6 py-2 rounded-xl text-sm">💾 Testni Saqlash</button>
+                <div id="q-builder-list" class="space-y-3 max-h-[50vh] overflow-y-auto pr-1"></div>
+                <div class="flex flex-wrap justify-between gap-2 pt-3 border-t border-white/10">
+                    <button onclick="addQuestionBlock()" class="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-4 py-2.5 rounded-xl">+ Savol qo'shish</button>
+                    <button onclick="saveQuiz()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-6 py-2.5 rounded-xl text-sm">💾 Testni Saqlash</button>
                 </div>
             </div>
 
-            <!-- SAQLANGAN TESTLAR -->
-            <div id="quizzes-grid" class="grid md:grid-cols-2 gap-4"></div>
+            <!-- SAQLANGAN TESTLAR RO'YXATI -->
+            <div class="space-y-2">
+                <div class="flex justify-between items-center">
+                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400 ml-1">2-qadam: Testni tanlab xona oching</p>
+                    <button onclick="loadSampleQuiz()" class="text-xs font-bold text-sky-400 hover:text-sky-300">+ Namuna test qo'shish</button>
+                </div>
+                <div id="quizzes-grid" class="grid md:grid-cols-2 gap-4"></div>
+            </div>
         </section>
 
-        <!-- 3. LOBBY (KUTISH XONASI) -->
+        <!-- ======================================================= -->
+        <!-- 3. LOBBY (KUTISH XONASI)                                -->
+        <!-- ======================================================= -->
         <section id="view-lobby" class="hidden w-full max-w-3xl text-center space-y-6 fade-up">
-            <div class="glass p-7 rounded-3xl inline-block px-12 shadow-2xl">
-                <p id="lobby-mode-tag" class="text-xs font-extrabold uppercase tracking-wider text-yellow-400 mb-1"></p>
-                <div id="lobby-pin" class="text-6xl font-black tracking-[0.2em] text-white my-1 select-all">000000</div>
-                <p id="lobby-title" class="font-bold text-slate-300 text-sm"></p>
+            <div class="bg-white text-slate-900 p-7 rounded-3xl shadow-2xl inline-block px-12">
+                <p id="lobby-mode-tag" class="text-xs font-extrabold uppercase tracking-wider text-indigo-600 mb-1"></p>
+                <div id="lobby-pin" class="text-6xl font-extrabold tracking-[0.18em] text-slate-900 my-1 select-all">000000</div>
+                <p id="lobby-title" class="font-bold text-slate-500 text-sm"></p>
             </div>
 
-            <div class="flex flex-wrap justify-between items-center gap-3 glass px-6 py-4 rounded-2xl">
-                <span class="font-extrabold">👥 Ishtirokchilar: <span id="lobby-count" class="text-yellow-400">0</span></span>
-                <div class="flex items-center gap-2">
-                    <span id="lobby-wait-msg" class="text-slate-300 text-xs font-bold">O'qituvchi boshlashini kuting...</span>
-                    <button id="btn-live-add-lobby" onclick="openLiveQuestionModal()" class="hidden bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-sm">
-                        + Jonli Savol Yuborish
-                    </button>
-                    <button id="btn-start-game" onclick="teacherStartSession()" class="hidden bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-6 py-2.5 rounded-xl text-sm">
-                        Boshlash ▶
+            <div class="flex flex-wrap justify-between items-center gap-3 glass-dark px-6 py-4 rounded-2xl text-white">
+                <span class="font-extrabold">👥 Ishtirokchilar: <span id="lobby-count" class="text-sky-400">0</span></span>
+                <div class="flex items-center gap-3">
+                    <span id="lobby-wait-msg" class="text-slate-300 text-xs font-bold animate-pulse">O'qituvchi boshlashini kuting...</span>
+                    <button id="btn-start-session" onclick="teacherStartSession()" class="hidden bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold px-7 py-2.5 rounded-xl text-sm shadow-lg">
+                        ▶ Boshlash
                     </button>
                 </div>
             </div>
 
-            <div id="lobby-players" class="flex flex-wrap justify-center gap-2.5 min-h-[90px]"></div>
+            <div id="lobby-players" class="flex flex-wrap justify-center gap-2.5 min-h-[100px]"></div>
         </section>
 
-        <!-- 4. O'YIN / SAVOL EKRANI -->
-        <section id="view-game" class="hidden w-full max-w-4xl space-y-5 fade-up">
-            <div id="timer-bar-wrap" class="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-                <div id="timer-bar" class="h-full bg-gradient-to-r from-violet-400 to-yellow-400 transition-all duration-1000 ease-linear" style="width:100%"></div>
+        <!-- ======================================================= -->
+        <!-- REJIM 1: SOF KAHOOT! EKRANLARI                          -->
+        <!-- ======================================================= -->
+        <section id="view-kahoot-game" class="hidden w-full max-w-5xl space-y-5 fade-up">
+            <div class="w-full h-2.5 bg-white/15 rounded-full overflow-hidden">
+                <div id="k-timer-bar" class="h-full bg-yellow-400 transition-all duration-1000 ease-linear" style="width:100%"></div>
             </div>
-
             <div class="flex flex-wrap justify-between items-center gap-3">
+                <span id="k-q-num" class="bg-white/15 px-4 py-2 rounded-full font-extrabold text-sm">1 / 10</span>
+                <div id="k-timer" class="w-16 h-16 rounded-full bg-purple-600 border-4 border-white flex items-center justify-center text-2xl font-black shadow-xl">20</div>
                 <div class="flex items-center gap-2">
-                    <span id="game-q-num" class="glass px-3.5 py-1.5 rounded-xl text-xs font-extrabold">1 / 1</span>
-                    <span id="game-q-type" class="bg-violet-500/25 text-violet-200 px-3 py-1.5 rounded-xl text-xs font-bold">Test</span>
-                </div>
-
-                <div id="game-timer" class="w-14 h-14 rounded-2xl glass border-2 border-violet-400/50 flex items-center justify-center text-2xl font-black text-yellow-400">15</div>
-
-                <div class="flex items-center gap-2">
-                    <div id="badge-student" class="hidden glass px-4 py-1.5 rounded-xl text-sm font-black text-yellow-400">⭐ <span id="my-score">0</span></div>
-                    <div id="badge-teacher" class="hidden flex items-center gap-2">
-                        <span class="glass px-3.5 py-1.5 rounded-xl text-xs font-extrabold">Javoblar: <span id="ans-count" class="text-yellow-400">0/0</span></span>
-                        <button onclick="finishCurrentQuestion()" class="bg-yellow-400 hover:bg-yellow-300 text-slate-950 px-3.5 py-1.5 rounded-xl text-xs font-black">👁 Javobni ochish</button>
-                        <button onclick="teacherStopGame()" class="bg-rose-600 hover:bg-rose-500 px-3 py-1.5 rounded-xl text-xs font-black">⏹ Tugatish</button>
+                    <div id="k-badge-student" class="hidden bg-slate-950/80 px-4 py-2 rounded-full font-extrabold text-yellow-400 text-sm">⭐ <span id="k-my-score">0</span></div>
+                    <div id="k-badge-teacher" class="hidden flex items-center gap-2">
+                        <span class="bg-white/15 px-4 py-2 rounded-full font-extrabold text-sm">Javoblar: <span id="k-ans-count" class="text-yellow-400">0/0</span></span>
+                        <button onclick="kahootReveal()" class="bg-yellow-400 text-slate-950 px-3.5 py-2 rounded-full text-xs font-extrabold">👁 Ochish</button>
+                        <button onclick="finishActiveRoom()" class="bg-rose-600 px-3.5 py-2 rounded-full text-xs font-extrabold">⏹ Tugatish</button>
                     </div>
                 </div>
             </div>
 
-            <div class="glass p-7 md:p-9 rounded-3xl text-center shadow-2xl border border-white/15">
-                <h2 id="game-q-text" class="text-xl md:text-3xl font-extrabold leading-relaxed text-white">Savol...</h2>
+            <div class="bg-white text-slate-900 p-7 md:p-9 rounded-3xl shadow-2xl text-center min-h-[130px] flex items-center justify-center">
+                <h2 id="k-q-text" class="text-2xl md:text-3xl font-extrabold">Savol...</h2>
             </div>
 
-            <div id="game-options" class="grid md:grid-cols-2 gap-3.5"></div>
-
-            <div id="text-answer-box" class="hidden glass p-5 rounded-2xl space-y-3">
-                <input id="student-text-input" type="text" placeholder="Javobingizni yozing..." class="w-full bg-slate-950/70 border border-white/20 focus:border-yellow-400 rounded-xl px-4 py-3.5 text-base font-bold outline-none">
-                <button onclick="sendTextAnswer()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-3 rounded-xl">Javobni yuborish ➤</button>
-            </div>
-
-            <div id="student-wait-box" class="hidden text-center py-5 fade-up"></div>
+            <div id="k-options" class="grid md:grid-cols-2 gap-4"></div>
+            <div id="k-student-wait" class="hidden text-center py-6 fade-up"></div>
         </section>
 
-        <!-- 5. JIDDIY IMTIHON EKRANI -->
-        <section id="view-exam" class="hidden w-full max-w-4xl space-y-5 fade-up">
-            <div class="flex flex-wrap justify-between items-center gap-3 glass p-4 rounded-2xl">
+        <section id="view-kahoot-sb" class="hidden w-full max-w-3xl space-y-5 fade-up">
+            <div class="bg-emerald-500 text-slate-950 p-5 rounded-3xl text-center shadow-xl">
+                <p class="text-xs uppercase font-extrabold opacity-75">✅ To'g'ri javob</p>
+                <p id="ksb-correct" class="text-2xl font-black mt-1"></p>
+            </div>
+            <div class="bg-black/30 p-4 rounded-2xl border border-white/10">
+                <div id="ksb-chart" class="grid grid-cols-4 gap-3 items-end h-28 pt-3"></div>
+            </div>
+            <div class="bg-black/30 p-6 rounded-3xl border border-white/10 space-y-4">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-xl font-black text-yellow-400">🏆 Reyting</h3>
+                    <button id="k-btn-next" onclick="kahootNextQuestion()" class="hidden bg-white text-purple-950 font-black px-6 py-2.5 rounded-xl k-btn">Keyingi ➡</button>
+                </div>
+                <div id="ksb-list" class="space-y-2"></div>
+            </div>
+        </section>
+
+        <!-- ======================================================= -->
+        <!-- REJIM 2: HEMIS / DTM RASMIY IMTIHON                     -->
+        <!-- ======================================================= -->
+        <section id="view-exam-student" class="hidden w-full max-w-5xl space-y-4 fade-up text-slate-900">
+            <div class="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm flex flex-wrap justify-between items-center gap-3">
                 <div>
-                    <h2 id="exam-title" class="text-lg font-black">Imtihon</h2>
-                    <p id="exam-sub" class="text-xs text-slate-400">Barcha savollarga javob berib, topshiring</p>
+                    <span class="text-[11px] font-bold uppercase text-blue-600">Rasmiy Onlayn Imtihon</span>
+                    <h2 id="ex-s-title" class="text-lg font-extrabold text-slate-900">Imtihon</h2>
                 </div>
                 <div class="flex items-center gap-3">
-                    <span class="bg-slate-950/80 border border-white/15 px-3.5 py-1.5 rounded-xl text-sm font-black text-amber-400">⏱ <span id="exam-timer">00:00</span></span>
-                    <button id="btn-exam-stop" onclick="teacherFinishExam()" class="hidden bg-rose-600 hover:bg-rose-500 px-4 py-2 rounded-xl text-xs font-black">Imtihonni yakunlash</button>
+                    <div class="bg-slate-100 border border-slate-200 px-4 py-2 rounded-xl font-extrabold text-slate-800 text-sm">
+                        ⏱ Qolgan vaqt: <span id="ex-s-timer" class="text-blue-600">10:00</span>
+                    </div>
+                    <button onclick="submitHemisExam(false)" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2 rounded-xl text-sm">
+                        Imtihonni yakunlash
+                    </button>
                 </div>
             </div>
-            <div id="exam-student-sheet" class="hidden space-y-4">
-                <div id="exam-questions-list" class="space-y-4"></div>
-                <button onclick="submitStudentExam()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-3.5 rounded-2xl">✅ Imtihonni Topshirish</button>
-            </div>
-            <div id="exam-student-result" class="hidden glass p-8 rounded-3xl text-center space-y-3"></div>
-            <div id="exam-teacher-monitor" class="hidden glass p-5 rounded-2xl space-y-3">
-                <h3 class="font-black text-base">📋 Talabalar natijalari (Jonli)</h3>
-                <div id="exam-monitor-list" class="space-y-2"></div>
-            </div>
-        </section>
 
-        <!-- 6. SCOREBOARD + IZOH -->
-        <section id="view-scoreboard" class="hidden w-full max-w-3xl space-y-5 fade-up">
-            <div class="bg-emerald-500/20 border border-emerald-400/40 p-5 rounded-3xl text-center space-y-1">
-                <p class="text-xs uppercase font-bold text-emerald-300">✅ To'g'ri javob</p>
-                <p id="sb-correct" class="text-2xl font-black text-white"></p>
-                <p id="sb-explain" class="hidden text-sm text-emerald-100/90 pt-1"></p>
-            </div>
-
-            <div class="glass p-6 rounded-3xl space-y-4">
-                <div class="flex flex-wrap justify-between items-center gap-2">
-                    <h3 class="text-xl font-black text-yellow-400">🏆 Reyting</h3>
-                    <div class="flex gap-2">
-                        <button id="btn-live-add-sb" onclick="openLiveQuestionModal()" class="hidden bg-amber-400 text-slate-950 font-extrabold px-4 py-2 rounded-xl text-xs">+ Jonli savol</button>
-                        <button id="btn-next-q" onclick="teacherNextQuestion()" class="hidden bg-white text-slate-950 font-black px-5 py-2 rounded-xl text-sm">Keyingi ➡</button>
+            <div class="grid lg:grid-cols-12 gap-4 items-start">
+                <!-- Savollar Navigatori -->
+                <div class="lg:col-span-4 bg-white border border-slate-200 p-4 rounded-2xl shadow-sm space-y-3">
+                    <div class="flex justify-between items-center">
+                        <h3 class="font-extrabold text-sm text-slate-700">Savollar navigatori</h3>
+                        <span id="ex-progress-txt" class="text-xs font-bold text-slate-500">0/0</span>
+                    </div>
+                    <div id="ex-nav-grid" class="grid grid-cols-5 gap-2"></div>
+                    <div class="flex flex-wrap gap-3 text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span> Belgilangan</span>
+                        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-400 inline-block"></span> Keyinroq</span>
+                        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-200 inline-block"></span> Bo'sh</span>
                     </div>
                 </div>
-                <div id="sb-list" class="space-y-2"></div>
+
+                <!-- Joriy savol -->
+                <div class="lg:col-span-8 bg-white border border-slate-200 p-6 rounded-2xl shadow-sm space-y-5">
+                    <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+                        <span id="ex-cur-num" class="text-sm font-extrabold text-blue-600">Savol #1</span>
+                        <button id="ex-flag-btn" onclick="toggleExamFlag()" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-amber-300 text-amber-700 hover:bg-amber-50">
+                            🚩 Keyinroq ko'rish
+                        </button>
+                    </div>
+                    <h3 id="ex-cur-text" class="text-lg font-bold text-slate-900 leading-relaxed">Savol...</h3>
+                    <div id="ex-cur-options" class="space-y-2.5"></div>
+                    <div class="flex justify-between pt-3 border-t border-slate-100">
+                        <button onclick="examNavStep(-1)" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-50">← Oldingi</button>
+                        <button onclick="examNavStep(1)" class="px-5 py-2 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800">Keyingi →</button>
+                    </div>
+                </div>
             </div>
         </section>
 
-        <!-- 7. YAKUNIY NATIJALAR -->
+        <section id="view-exam-result" class="hidden w-full max-w-3xl space-y-5 fade-up text-slate-900">
+            <div class="bg-white border border-slate-200 p-7 rounded-3xl shadow-sm text-center space-y-3">
+                <span class="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-extrabold">IMTIHON NATIJASI</span>
+                <h2 id="ex-res-score" class="text-4xl font-black text-slate-900">0 / 0 (0%)</h2>
+                <p id="ex-res-grade" class="text-xl font-extrabold text-emerald-600">Baho: 5</p>
+            </div>
+            <div class="bg-white border border-slate-200 p-6 rounded-3xl shadow-sm space-y-3">
+                <h3 class="font-extrabold text-base text-slate-800">Javoblar tahlili</h3>
+                <div id="ex-res-review" class="space-y-2.5"></div>
+            </div>
+        </section>
+
+        <section id="view-exam-teacher" class="hidden w-full max-w-5xl space-y-4 fade-up text-slate-900">
+            <div class="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm flex flex-wrap justify-between items-center gap-3">
+                <div>
+                    <span class="text-xs font-extrabold text-blue-600 uppercase">HEMIS / DTM Monitoring</span>
+                    <h2 id="ex-t-title" class="text-xl font-extrabold">Imtihon</h2>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="bg-slate-100 px-3.5 py-2 rounded-xl font-extrabold text-sm">⏱ <span id="ex-t-timer">10:00</span></span>
+                    <button onclick="exportExamCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs">📥 Excel (.csv)</button>
+                    <button onclick="finishActiveRoom()" class="bg-rose-600 hover:bg-rose-700 text-white font-bold px-4 py-2 rounded-xl text-xs">⏹ Yakunlash</button>
+                </div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                        <tr>
+                            <th class="px-5 py-3">Talaba</th>
+                            <th class="px-5 py-3">Holat</th>
+                            <th class="px-5 py-3">Jarayon</th>
+                            <th class="px-5 py-3">Natija</th>
+                            <th class="px-5 py-3">Baho</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ex-t-tbody" class="divide-y divide-slate-100 font-semibold"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- ======================================================= -->
+        <!-- REJIM 3: XATOSIZ O'ZLASHTIRISH (DUOLINGO USLUBI)        -->
+        <!-- ======================================================= -->
+        <section id="view-mastery-student" class="hidden w-full max-w-2xl space-y-6 fade-up text-slate-900">
+            <div class="flex items-center gap-3">
+                <div class="flex-grow h-4 bg-emerald-200/70 rounded-full overflow-hidden">
+                    <div id="m-prog-bar" class="h-full bg-emerald-500 transition-all duration-300 rounded-full" style="width:0%"></div>
+                </div>
+                <span id="m-prog-txt" class="text-sm font-extrabold text-emerald-800">0/0</span>
+            </div>
+
+            <div id="m-retry-badge" class="hidden bg-amber-100 border border-amber-300 text-amber-900 px-4 py-2 rounded-xl text-xs font-extrabold text-center">
+                🔁 Xato qilgan savolingiz qaytib keldi — endi aniq toping!
+            </div>
+
+            <div class="bg-white border-2 border-emerald-100 p-7 rounded-3xl shadow-sm space-y-5">
+                <h2 id="m-q-text" class="text-xl md:text-2xl font-extrabold text-slate-900">Savol...</h2>
+                <div id="m-options" class="space-y-3"></div>
+            </div>
+
+            <!-- Darhol tekshiruv paneli -->
+            <div id="m-feedback" class="hidden p-5 rounded-2xl flex flex-wrap justify-between items-center gap-3 fade-up">
+                <div>
+                    <p id="m-fb-title" class="font-black text-lg"></p>
+                    <p id="m-fb-sub" class="text-sm font-semibold"></p>
+                </div>
+                <button onclick="masteryNext()" class="duo-green-btn font-extrabold px-6 py-3 rounded-xl text-sm">Davom etish →</button>
+            </div>
+        </section>
+
+        <section id="view-mastery-done" class="hidden w-full max-w-md bg-white border-2 border-emerald-200 p-8 rounded-3xl text-center space-y-4 shadow-sm fade-up text-slate-900">
+            <div class="text-6xl">🦉🏆</div>
+            <h2 class="text-2xl font-black text-emerald-700">100% O'zlashtirildi!</h2>
+            <p id="m-done-stats" class="text-sm font-bold text-slate-600"></p>
+            <button onclick="confirmGoHome()" class="duo-green-btn w-full py-3.5 rounded-2xl font-extrabold">Bosh sahifaga qaytish</button>
+        </section>
+
+        <section id="view-mastery-teacher" class="hidden w-full max-w-4xl space-y-4 fade-up text-slate-900">
+            <div class="bg-white border-2 border-emerald-100 p-5 rounded-2xl flex flex-wrap justify-between items-center gap-3 shadow-sm">
+                <div>
+                    <span class="text-xs font-extrabold text-emerald-600 uppercase">🦉 Xatosiz O'zlashtirish Monitoringi</span>
+                    <h2 id="m-t-title" class="text-xl font-extrabold">Mashq</h2>
+                </div>
+                <button onclick="finishActiveRoom()" class="bg-rose-600 text-white font-bold px-4 py-2 rounded-xl text-xs">⏹ Mashqni yakunlash</button>
+            </div>
+            <div id="m-t-list" class="grid md:grid-cols-2 gap-3"></div>
+        </section>
+
+        <!-- ======================================================= -->
+        <!-- REJIM 4: JAMOAVIY BELLASHUV (GURUH VS GURUH)            -->
+        <!-- ======================================================= -->
+        <section id="view-team-game" class="hidden w-full max-w-5xl space-y-5 fade-up">
+            <!-- Jamoalar hisobi tepada -->
+            <div id="t-scoreboard-bar" class="grid grid-cols-2 gap-3"></div>
+
+            <div class="flex flex-wrap justify-between items-center gap-3">
+                <span id="t-q-num" class="glass-dark px-4 py-2 rounded-xl text-xs font-extrabold">1 / 10</span>
+                <div id="t-timer" class="w-14 h-14 rounded-2xl bg-indigo-600 border-2 border-white flex items-center justify-center text-2xl font-black">20</div>
+                <div class="flex items-center gap-2">
+                    <span id="t-my-team-badge" class="hidden px-4 py-2 rounded-xl text-xs font-extrabold"></span>
+                    <div id="t-badge-teacher" class="hidden flex items-center gap-2">
+                        <span class="glass-dark px-3.5 py-2 rounded-xl text-xs font-extrabold">Javoblar: <span id="t-ans-count" class="text-amber-400">0/0</span></span>
+                        <button onclick="teamReveal()" class="bg-amber-400 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold">👁 Ochish</button>
+                        <button onclick="finishActiveRoom()" class="bg-rose-600 px-3.5 py-2 rounded-xl text-xs font-extrabold">⏹ Tugatish</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-dark p-7 rounded-3xl text-center border border-white/15">
+                <h2 id="t-q-text" class="text-xl md:text-3xl font-extrabold">Savol...</h2>
+            </div>
+
+            <div id="t-options" class="grid md:grid-cols-2 gap-3.5"></div>
+            <div id="t-student-wait" class="hidden text-center py-5 fade-up"></div>
+        </section>
+
+        <section id="view-team-sb" class="hidden w-full max-w-3xl space-y-5 fade-up">
+            <div class="bg-emerald-500/20 border border-emerald-400/50 p-5 rounded-3xl text-center">
+                <p class="text-xs uppercase font-bold text-emerald-300">✅ To'g'ri javob</p>
+                <p id="tsb-correct" class="text-2xl font-black text-white mt-1"></p>
+            </div>
+            <div class="glass-dark p-6 rounded-3xl space-y-4">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-xl font-black text-amber-400">🛡️ Jamoalar Hisobi</h3>
+                    <button id="t-btn-next" onclick="teamNextQuestion()" class="hidden bg-white text-slate-950 font-black px-5 py-2 rounded-xl text-sm">Keyingi ➡</button>
+                </div>
+                <div id="tsb-teams" class="space-y-3"></div>
+                <div class="pt-3 border-t border-white/10">
+                    <p class="text-xs font-bold text-slate-400 mb-2">🌟 Eng faol o'yinchilar (MVP)</p>
+                    <div id="tsb-mvp" class="flex flex-wrap gap-2"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================= -->
+        <!-- UMUMIY YAKUNIY PODIUM / NATIJA                          -->
+        <!-- ======================================================= -->
         <section id="view-podium" class="hidden w-full max-w-3xl text-center space-y-7 fade-up">
             <div>
-                <h2 class="text-3xl md:text-4xl font-black text-yellow-400">🎉 Yakuniy Natijalar</h2>
+                <h2 id="podium-heading" class="text-3xl md:text-4xl font-black text-yellow-400">🎉 G'OLIBLAR SHOHSUPASI 🎉</h2>
                 <p id="podium-title" class="text-slate-300 font-bold text-sm mt-1"></p>
             </div>
             <div id="podium-stage" class="flex items-end justify-center gap-3 pt-6 h-60"></div>
             <div id="podium-rest" class="max-w-md mx-auto space-y-2"></div>
-            <button onclick="goHome()" class="bg-white text-slate-950 font-black px-8 py-3 rounded-2xl text-sm">Bosh sahifaga qaytish</button>
+            <button onclick="confirmGoHome()" class="bg-white text-slate-950 font-black px-8 py-3.5 rounded-2xl text-sm shadow-xl">Bosh sahifaga qaytish</button>
         </section>
 
-        <!-- 8. TARIX -->
+        <!-- TARIX -->
         <section id="view-history" class="hidden w-full max-w-3xl space-y-4 fade-up">
-            <h2 class="text-2xl font-black">📊 O'tkazilgan Testlar Tarixi</h2>
+            <h2 class="text-2xl font-extrabold">📊 O'tkazilgan Testlar Tarixi</h2>
             <div id="history-container" class="space-y-3"></div>
         </section>
     </main>
 
-    <!-- JONLI SAVOL YUBORISH MODALI -->
-    <div id="live-q-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-white/15 w-full max-w-lg rounded-3xl p-6 space-y-4 fade-up">
-            <div class="flex justify-between items-center">
-                <h3 class="text-lg font-black text-yellow-400">⚡ Jonli Savol Yuborish</h3>
-                <button onclick="closeLiveQuestionModal()" class="text-slate-400 hover:text-white font-bold">✕</button>
-            </div>
-            <div class="flex gap-2 text-xs font-bold">
-                <button onclick="setLiveType('mcq')" id="lt-mcq" class="flex-1 py-2 rounded-xl bg-violet-600">A/B/C/D</button>
-                <button onclick="setLiveType('tf')" id="lt-tf" class="flex-1 py-2 rounded-xl bg-white/10">To'g'ri/Noto'g'ri</button>
-                <button onclick="setLiveType('text')" id="lt-text" class="flex-1 py-2 rounded-xl bg-white/10">Yozma</button>
-            </div>
-            <input id="lq-text" type="text" placeholder="Savol matnini yozing..." class="w-full bg-slate-950 border border-white/15 rounded-xl px-4 py-2.5 text-sm font-bold outline-none">
-            <div id="lq-opts-area" class="space-y-2"></div>
-            <div class="grid grid-cols-2 gap-2">
-                <input id="lq-explain" type="text" placeholder="Izoh (ixtiyoriy)" class="bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs font-semibold outline-none">
-                <input id="lq-time" type="number" value="20" min="5" max="120" class="bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold outline-none" title="Vaqt (soniya)">
-            </div>
-            <button onclick="sendLiveQuestion()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-3 rounded-xl">🚀 Talabalarga yuborish</button>
-        </div>
-    </div>
-
     <!-- JONLI MULOQOT (CHAT) -->
-    <button id="chat-fab" onclick="toggleChat()" class="hidden fixed bottom-5 right-5 z-40 bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-black px-5 py-3 rounded-full shadow-2xl flex items-center gap-2 text-sm">
+    <button id="chat-fab" onclick="toggleChat()" class="hidden fixed bottom-5 right-5 z-40 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-5 py-3 rounded-full shadow-2xl flex items-center gap-2 text-sm">
         💬 Muloqot <span id="chat-unread" class="hidden bg-rose-600 text-white text-xs px-2 py-0.5 rounded-full">0</span>
     </button>
 
-    <aside id="chat-panel" class="hidden fixed bottom-20 right-5 z-40 w-[92vw] max-w-sm bg-slate-900 border border-white/15 rounded-3xl shadow-2xl flex flex-col overflow-hidden fade-up" style="height:410px;">
-        <div class="bg-slate-800 px-4 py-3 flex justify-between items-center border-b border-white/10">
+    <aside id="chat-panel" class="hidden fixed bottom-20 right-5 z-40 w-[92vw] max-w-sm bg-slate-900 text-white border border-slate-700 rounded-3xl shadow-2xl flex flex-col overflow-hidden fade-up" style="height:400px;">
+        <div class="bg-slate-800 px-4 py-3 flex justify-between items-center border-b border-slate-700">
             <span class="font-extrabold text-xs">💬 O'qituvchi — Talaba Muloqoti</span>
             <button onclick="toggleChat()" class="text-slate-400 hover:text-white font-bold px-2">✕</button>
         </div>
         <div id="chat-messages" class="flex-grow overflow-y-auto p-3 space-y-2 text-sm">
-            <p class="text-center text-xs text-slate-500 py-4">Savol yoki izohlaringizni shu yerda yozing.</p>
+            <p class="text-center text-xs text-slate-500 py-4">Xabar yoki savolingizni shu yerda yozing.</p>
         </div>
-        <div id="student-quick-signals" class="hidden px-3 py-2 bg-slate-950 flex gap-1.5 border-t border-white/10">
+        <div id="student-quick-signals" class="hidden px-3 py-2 bg-slate-950 flex gap-1.5 border-t border-slate-800">
             <button onclick="sendQuickSignal('✋ Savolim bor')" class="bg-white/10 hover:bg-white/20 text-xs font-bold px-2.5 py-1.5 rounded-lg">✋ Savolim bor</button>
             <button onclick="sendQuickSignal('👍 Tushunarli')" class="bg-white/10 hover:bg-white/20 text-xs font-bold px-2.5 py-1.5 rounded-lg">👍 Tushunarli</button>
         </div>
-        <form onsubmit="sendChatMessage(event)" class="p-2.5 bg-slate-950 flex gap-2 border-t border-white/10">
+        <form onsubmit="sendChatMessage(event)" class="p-2.5 bg-slate-950 flex gap-2 border-t border-slate-800">
             <input id="chat-input" type="text" maxlength="160" placeholder="Xabar yozing..." class="flex-grow bg-white/10 text-white rounded-xl px-3 py-2 text-xs font-semibold outline-none">
-            <button type="submit" class="bg-violet-600 hover:bg-violet-500 px-3 py-2 rounded-xl font-black text-xs">➤</button>
-            <button id="btn-announce" type="button" onclick="sendTeacherAnnouncement()" title="Barchaga e'lon" class="hidden bg-yellow-400 text-slate-950 px-3 py-2 rounded-xl font-black text-xs">📢</button>
+            <button type="submit" class="bg-sky-500 text-slate-950 px-3 py-2 rounded-xl font-black text-xs">➤</button>
+            <button id="btn-announce" type="button" onclick="sendTeacherAnnouncement()" title="Barchaga katta e'lon" class="hidden bg-amber-400 text-slate-950 px-3 py-2 rounded-xl font-black text-xs">📢</button>
         </form>
     </aside>
 
@@ -340,60 +609,176 @@
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         }
 
-        const MODE_LABELS = { game: "🎮 Bellashuv", exam: "🎓 Jiddiy Imtihon", study: "💬 Muhokama" };
+        // ============================================================
+        // KONSTANTALAR VA SOZLAMALAR
+        // ============================================================
+        const DEFAULT_TEACHER_CODE = '5506';
         const LETTERS = ['A', 'B', 'C', 'D'];
-        const OPT_STYLES = ['opt-a', 'opt-b', 'opt-c', 'opt-d'];
+        const KAHOOT_STYLES = [
+            { cls: 'k-red', bg: 'bg-rose-500', icon: '▲' },
+            { cls: 'k-blue', bg: 'bg-blue-500', icon: '◆' },
+            { cls: 'k-yellow', bg: 'bg-amber-400', icon: '●' },
+            { cls: 'k-green', bg: 'bg-emerald-500', icon: '■' }
+        ];
+        const TEAMS = [
+            { id: 'red', name: '🔴 Qizil Burgutlar', bg: 'bg-rose-600', border: 'border-rose-400', bar: 'bg-rose-500' },
+            { id: 'blue', name: '🔵 Ko\'k Bo\'rilar', bg: 'bg-blue-600', border: 'border-blue-400', bar: 'bg-blue-500' }
+        ];
+        const MODE_INFO = {
+            kahoot:  { label: "🎮 Sof Kahoot!", theme: 'theme-kahoot' },
+            exam:    { label: "🏛️ HEMIS / DTM Imtihon", theme: 'theme-exam' },
+            mastery: { label: "🦉 Xatosiz O'zlashtirish", theme: 'theme-mastery' },
+            team:    { label: "🛡️ Jamoaviy Jang", theme: 'theme-team' }
+        };
 
+        // --- OVOZ (WEB AUDIO) ---
+        let soundEnabled = true, audioCtx = null;
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('btn-sound').textContent = soundEnabled ? '🔊' : '🔇';
+        }
+        function playTone(f, d, t = 'sine', v = 0.13, dl = 0) {
+            if (!soundEnabled || activeMode === 'exam') return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.type = t; o.frequency.setValueAtTime(f, audioCtx.currentTime + dl);
+                g.gain.setValueAtTime(v, audioCtx.currentTime + dl);
+                g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dl + d);
+                o.connect(g); g.connect(audioCtx.destination);
+                o.start(audioCtx.currentTime + dl); o.stop(audioCtx.currentTime + dl + d);
+            } catch (e) {}
+        }
+        function playSFX(n) {
+            if (n === 'join') { playTone(520, 0.09); playTone(760, 0.14, 'sine', 0.12, 0.08); }
+            if (n === 'urgent') playTone(880, 0.07, 'sawtooth', 0.08);
+            if (n === 'correct') { playTone(523, 0.1, 'triangle', 0.15, 0); playTone(659, 0.1, 'triangle', 0.15, 0.09); playTone(784, 0.22, 'triangle', 0.15, 0.18); }
+            if (n === 'wrong') { playTone(240, 0.16, 'sawtooth', 0.11, 0); playTone(185, 0.25, 'sawtooth', 0.11, 0.14); }
+            if (n === 'podium') [523, 659, 784, 1046].forEach((f, i) => playTone(f, 0.24, 'triangle', 0.15, i * 0.12));
+        }
+
+        // --- MQTT ---
         const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
-        const TOPIC = 'uz_quiz_battle_pro_v2/';
+        const TOPIC = 'uz_eduarena_v4_suxrob/';
         client.on('connect', () => {
             const d = document.getElementById('conn-dot');
             d.classList.remove('bg-amber-400', 'animate-pulse');
             d.classList.add('bg-emerald-400');
+            d.title = 'Tarmoq ulangan';
         });
 
-        function getQuizzes() { return JSON.parse(localStorage.getItem('qbp_quizzes') || '[]'); }
-        function saveQuizzesDB(l) { localStorage.setItem('qbp_quizzes', JSON.stringify(l)); }
-        function getHistory() { return JSON.parse(localStorage.getItem('qbp_history') || '[]'); }
-        function saveHistoryRecord(r) { const h = getHistory(); h.unshift(r); localStorage.setItem('qbp_history', JSON.stringify(h)); }
+        // --- STORAGE ---
+        function getTeacherCode() { return localStorage.getItem('ea_teacher_code') || DEFAULT_TEACHER_CODE; }
+        function getQuizzes() { return JSON.parse(localStorage.getItem('ea_quizzes') || '[]'); }
+        function saveQuizzesDB(l) { localStorage.setItem('ea_quizzes', JSON.stringify(l)); }
+        function getHistory() { return JSON.parse(localStorage.getItem('ea_history') || '[]'); }
+        function saveHistoryRecord(r) { const h = getHistory(); h.unshift(r); localStorage.setItem('ea_history', JSON.stringify(h)); }
 
-        let selectedMode = 'game', role = null, roomPin = null, myId = 'u-' + Math.random().toString(36).slice(2, 8);
-        let myName = '', myScore = 0, unreadCount = 0, qBlockCounter = 0, liveType = 'mcq', examTimerInt = null, examCache = [];
-        let hostState = { quiz: null, mode: 'game', qIndex: -1, qStartTime: 0, timer: null, players: {} };
+        // --- GLOBAL HOLAT ---
+        let selectedMode = 'kahoot', activeMode = 'home';
+        let role = null, roomPin = null, myId = 'u-' + Math.random().toString(36).slice(2, 8);
+        let myName = '', myScore = 0, myTeam = 'red', unreadCount = 0, qBlockCounter = 0;
 
+        // Har bir rejim uchun alohida taymerlar (bir-biriga aralashmaydi)
+        let timers = { kahoot: null, exam: null, team: null };
+
+        // O'qituvchi xonasi holati
+        let host = { quiz: null, mode: 'kahoot', qIndex: -1, qStartTime: 0, answerCounts: [0,0,0,0], players: {} };
+
+        // Talaba HEMIS imtihon holati
+        let examState = { questions: [], answers: {}, flags: {}, curIndex: 0, submitted: false };
+
+        // Talaba Duolingo (Mastery) holati
+        let masteryState = { queue: [], total: 0, mastered: 0, mistakes: 0, current: null, isRetry: false, locked: false };
+
+        // --- YORDAMCHI FUNKSIYALAR ---
         function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
         function showToast(msg, bg = 'bg-rose-600') {
-            const t = document.getElementById('toast'); t.textContent = msg;
+            const t = document.getElementById('toast');
+            t.textContent = msg;
             t.className = `fixed top-20 left-1/2 -translate-x-1/2 ${bg} text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-2xl z-50 fade-up`;
-            clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 3500);
+            clearTimeout(t._t);
+            t._t = setTimeout(() => t.classList.add('hidden'), 3200);
+        }
+        function setTheme(themeClass) {
+            document.body.className = themeClass + ' flex flex-col';
         }
         function showView(id) {
-            ['view-home','view-teacher','view-lobby','view-game','view-exam','view-scoreboard','view-podium','view-history']
-                .forEach(v => document.getElementById(v).classList.add('hidden'));
+            [
+                'view-home','view-teacher','view-lobby',
+                'view-kahoot-game','view-kahoot-sb',
+                'view-exam-student','view-exam-result','view-exam-teacher',
+                'view-mastery-student','view-mastery-done','view-mastery-teacher',
+                'view-team-game','view-team-sb',
+                'view-podium','view-history'
+            ].forEach(v => document.getElementById(v).classList.add('hidden'));
             document.getElementById(id).classList.remove('hidden');
         }
-        function cleanup() {
-            clearInterval(hostState.timer); clearInterval(examTimerInt);
+        function clearAllTimers() {
+            clearInterval(timers.kahoot);
+            clearInterval(timers.exam);
+            clearInterval(timers.team);
+        }
+        function cleanupRoom() {
+            clearAllTimers();
             if (roomPin) client.unsubscribe(TOPIC + roomPin);
-            role = null; roomPin = null; unreadCount = 0;
-            ['btn-start-game','btn-next-q','badge-teacher','badge-student','chat-fab','chat-panel','teacher-banner','nav-mode','btn-live-add-lobby','btn-live-add-sb']
+            role = null; roomPin = null; activeMode = 'home'; unreadCount = 0;
+            setTheme('theme-home');
+            ['btn-start-session','nav-mode-badge','chat-fab','chat-panel','teacher-banner']
                 .forEach(id => document.getElementById(id).classList.add('hidden'));
             document.getElementById('lobby-wait-msg').classList.remove('hidden');
             document.getElementById('lobby-players').innerHTML = '';
-            document.getElementById('chat-messages').innerHTML = '<p class="text-center text-xs text-slate-500 py-4">Savol yoki izohlaringizni shu yerda yozing.</p>';
+            document.getElementById('chat-messages').innerHTML = '<p class="text-center text-xs text-slate-500 py-4">Xabar yoki savolingizni shu yerda yozing.</p>';
         }
-        function goHome() { cleanup(); showView('view-home'); }
-        function broadcast(pin, event, payload) { client.publish(TOPIC + pin, JSON.stringify({ event, payload, sender: myId })); }
+        function confirmGoHome() {
+            cleanupRoom();
+            showView('view-home');
+        }
+        function broadcast(pin, event, payload) {
+            client.publish(TOPIC + pin, JSON.stringify({ event, payload, sender: myId }));
+        }
 
-        // ==========================================
-        // PDF / TXT AVTOMATIK O'QISH VA PARSING
-        // ==========================================
+        // ============================================================
+        // BOSH SAHIFA TABLARI VA O'QITUVCHI KODI
+        // ============================================================
+        function switchLoginTab(tab) {
+            const isS = tab === 'student';
+            document.getElementById('tab-student').className = isS ? 'py-2.5 rounded-xl text-sm font-extrabold bg-sky-500 text-slate-950 transition' : 'py-2.5 rounded-xl text-sm font-extrabold text-slate-400 hover:text-white transition';
+            document.getElementById('tab-teacher').className = !isS ? 'py-2.5 rounded-xl text-sm font-extrabold bg-indigo-500 text-white transition' : 'py-2.5 rounded-xl text-sm font-extrabold text-slate-400 hover:text-white transition';
+            document.getElementById('form-student-login').classList.toggle('hidden', !isS);
+            document.getElementById('form-teacher-login').classList.toggle('hidden', isS);
+        }
+
+        function loginTeacher() {
+            const inp = document.getElementById('teacher-code-input');
+            if (inp.value.trim() !== getTeacherCode()) {
+                return showToast("Noto'g'ri o'qituvchi kodi!");
+            }
+            inp.value = '';
+            cleanupRoom();
+            role = 'teacher';
+            showView('view-teacher');
+            renderQuizzesList();
+            showToast("O'qituvchi paneliga xush kelibsiz!", 'bg-emerald-600');
+        }
+
+        function changeTeacherCode() {
+            const newCode = prompt("Yangi o'qituvchi kodini kiriting (kamida 4 belgi):", getTeacherCode());
+            if (!newCode || newCode.trim().length < 4) return showToast("Kod kamida 4 ta belgidan iborat bo'lishi kerak!");
+            localStorage.setItem('ea_teacher_code', newCode.trim());
+            showToast("O'qituvchi kodi yangilandi!", 'bg-emerald-600');
+        }
+
+        // ============================================================
+        // PDF / TXT AVTOMATIK PARSER (HAR QANDAY FORMATGA MOS)
+        // ============================================================
         async function handleFileImport(event) {
             const file = event.target.files[0];
             event.target.value = '';
             if (!file) return;
+            showToast("Fayl tahlil qilinmoqda...", 'bg-indigo-600');
 
-            showToast("Fayl o'qilmoqda...", 'bg-violet-600');
             try {
                 let rawText = '';
                 if (file.name.toLowerCase().endsWith('.pdf')) {
@@ -405,7 +790,7 @@
                         let lastY = null, pageStr = '';
                         for (const item of content.items) {
                             const y = item.transform[5];
-                            if (lastY !== null && Math.abs(y - lastY) > 5) pageStr += '\n';
+                            if (lastY !== null && Math.abs(y - lastY) > 4.5) pageStr += '\n';
                             else if (pageStr && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) pageStr += ' ';
                             pageStr += item.str;
                             lastY = y;
@@ -416,66 +801,81 @@
                     rawText = await file.text();
                 }
 
-                const parsed = parseTestText(rawText);
+                const parsed = parseUniversalTest(rawText);
                 if (!parsed.length) {
-                    return showToast("Savollar topilmadi. Fayl matnli PDF ekanini va 1. Savol / A) B) C) D) formatdaligini tekshiring.");
+                    return showToast("Savollar aniqlanmadi. Matnli PDF (1. Savol / A) B) C) D)) yuklang.");
                 }
 
                 document.getElementById('q-builder-list').innerHTML = '';
                 document.getElementById('q-title').value = file.name.replace(/\.(pdf|txt)$/i, '');
-                parsed.forEach(q => addQuestionBlock('mcq', q));
+                parsed.forEach(q => addQuestionBlock(q));
                 document.getElementById('quiz-builder').classList.remove('hidden');
 
                 const st = document.getElementById('import-status');
-                st.textContent = `✅ ${parsed.length} ta savol avtomatik yuklandi! To'g'ri javoblarni tekshirib, "Saqlash" ni bosing.`;
+                st.textContent = `✅ ${parsed.length} ta savol avtomatik o'qildi! Tekshirib "Testni Saqlash" ni bosing.`;
                 st.classList.remove('hidden');
                 showToast(`${parsed.length} ta savol yuklandi!`, 'bg-emerald-600');
             } catch (err) {
                 console.error(err);
-                showToast("Faylni o'qishda xatolik yuz berdi!");
+                showToast("PDF o'qishda xatolik yuz berdi!");
             }
         }
 
-        function parseTestText(text) {
+        function mapLetterIndex(ch) {
+            const map = { 'A':0, 'B':1, 'C':2, 'D':3, 'А':0, 'Б':1, 'В':2, 'Г':3 };
+            return map[ch.toUpperCase()] ?? -1;
+        }
+
+        function parseUniversalTest(text) {
             const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean);
             const questions = [];
+            const keyMap = {}; // Oxiridagi javoblar kaliti uchun (masalan 1-A, 2-B)
             let cur = null;
 
-            const qStartRe = /^(\d{1,3})[\.\)]\s+(.+)/;
-            const optRe = /^([*+]?)\s*([A-Da-d])[\.\)]\s*(.+)/;
-            const ansRe = /^(?:javob|to'g'ri javob|answer|ответ)\s*[:\-]\s*([A-Da-d])/i;
+            const qStartRe = /^(?:savol\s*)?#?(\d{1,3})\s*[\.\)\-:]\s+(.+)/i;
+            const optStartRe = /^([*+✓]?)\s*([A-Da-dА-Га-г])\s*[\.\)\-]\s*(.+)/;
+            const inlineAnsRe = /^(?:javob|to'g'ri javob|to‘g‘ri javob|answer|ответ|kalit)\s*[:\-]\s*([A-Da-dА-Га-г])/i;
 
             for (const line of lines) {
-                const ansM = line.match(ansRe);
-                if (ansM && cur) {
-                    cur.correctIndex = LETTERS.indexOf(ansM[1].toUpperCase());
+                // Javoblar kaliti qatori tekshiruvi (masalan: 1-A 2-B 3-C)
+                const keyPairs = [...line.matchAll(/(\d{1,3})\s*[\-\.\)]\s*([A-Da-dА-Га-г])\b/g)];
+                if (keyPairs.length >= 3) {
+                    keyPairs.forEach(m => { keyMap[parseInt(m[1])] = mapLetterIndex(m[2]); });
                     continue;
                 }
 
-                // Bir qatorda bir nechta variant bo'lsa (masalan: A) ... B) ... C) ... D) ...)
-                if (cur && /[A-Da-d][\.\)]\s+/.test(line)) {
-                    const chunks = line.split(/(?=(?:[*+]?\s*)?[A-Da-d][\.\)]\s+)/).map(s => s.trim()).filter(Boolean);
-                    let matchedAny = false;
-                    for (const ch of chunks) {
-                        const om = ch.match(optRe);
+                const ansM = line.match(inlineAnsRe);
+                if (ansM && cur) {
+                    const idx = mapLetterIndex(ansM[1]);
+                    if (idx >= 0) cur.correctIndex = idx;
+                    continue;
+                }
+
+                if (cur && /(?:^|\s)[*+✓]?\s*[A-Da-dА-Га-г][\.\)]\s+/.test(line)) {
+                    const parts = line.split(/(?=(?:^|\s)[*+✓]?\s*[A-Da-dА-Га-г][\.\)]\s+)/).map(s => s.trim()).filter(Boolean);
+                    let anyOpt = false;
+                    for (const part of parts) {
+                        const om = part.match(optStartRe);
                         if (om) {
-                            matchedAny = true;
-                            const idx = LETTERS.indexOf(om[2].toUpperCase());
-                            let val = om[3].trim();
-                            let isCorr = Boolean(om[1]);
-                            if (val.startsWith('*') || val.startsWith('+')) { isCorr = true; val = val.slice(1).trim(); }
-                            if (val.endsWith('*') || val.endsWith('+')) { isCorr = true; val = val.slice(0, -1).trim(); }
-                            cur.options[idx] = val;
-                            if (isCorr) cur.correctIndex = idx;
+                            const idx = mapLetterIndex(om[2]);
+                            if (idx >= 0) {
+                                anyOpt = true;
+                                let val = om[3].trim();
+                                let isCorr = Boolean(om[1]);
+                                if (/^[*+✓]/.test(val)) { isCorr = true; val = val.replace(/^[*+✓]\s*/, ''); }
+                                if (/[*+✓]$/.test(val)) { isCorr = true; val = val.replace(/\s*[*+✓]$/, ''); }
+                                cur.options[idx] = val;
+                                if (isCorr) cur.correctIndex = idx;
+                            }
                         }
                     }
-                    if (matchedAny) continue;
+                    if (anyOpt) continue;
                 }
 
                 const qm = line.match(qStartRe);
                 if (qm) {
                     if (cur && cur.options.filter(Boolean).length >= 2) questions.push(cur);
-                    cur = { text: qm[2].trim(), options: ['', '', '', ''], correctIndex: 0, timeLimit: 20, explain: '' };
+                    cur = { num: parseInt(qm[1]), text: qm[2].trim(), options: ['', '', '', ''], correctIndex: 0, timeLimit: 20 };
                     continue;
                 }
 
@@ -486,11 +886,641 @@
                 }
             }
             if (cur && cur.options.filter(Boolean).length >= 2) questions.push(cur);
+
+            // Agar oxirida javoblar kaliti bo'lsa, qo'llaymiz
+            questions.forEach((q, idx) => {
+                const k = keyMap[q.num] ?? keyMap[idx + 1];
+                if (k !== undefined && k >= 0) q.correctIndex = k;
+            });
             return questions;
         }
 
-        // --- CHAT ---
-        function enableChat() {
+        // ============================================================
+        // O'QITUVCHI TESTLAR BAZASI VA MUHARRIRI
+        // ============================================================
+        function selectMode(mode, btn) {
+            selectedMode = mode;
+            document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('selected'));
+            btn.classList.add('selected');
+        }
+        function openBuilder() {
+            document.getElementById('import-status').classList.add('hidden');
+            document.getElementById('quiz-builder').classList.remove('hidden');
+            if (!document.getElementById('q-builder-list').children.length) addQuestionBlock();
+        }
+        function closeBuilder() { document.getElementById('quiz-builder').classList.add('hidden'); }
+        function deleteQuiz(id) { saveQuizzesDB(getQuizzes().filter(q => q.id !== id)); renderQuizzesList(); }
+
+        function loadSampleQuiz() {
+            const sample = {
+                id: 'q-sample-' + Date.now(),
+                title: 'Veb Texnologiyalar (Namuna)',
+                teacherName: "O'qituvchi",
+                questions: [
+                    { text: "HTTP protokolida 404 kodi nimani anglatadi?", timeLimit: 15, options: ["Server xatosi", "Sahifa topilmadi", "Ruxsat yo'q", "Muvaffaqiyatli"], correctIndex: 1 },
+                    { text: "HTML nima uchun ishlatiladi?", timeLimit: 15, options: ["Sahifa tuzilishini yaratish", "Ma'lumotlar bazasi", "Server boshqaruvi", "Grafik dizayn"], correctIndex: 0 },
+                    { text: "CSS da matn rangini qaysi xususiyat o'zgartiradi?", timeLimit: 15, options: ["font-color", "text-style", "color", "background"], correctIndex: 2 },
+                    { text: "LIFO tamoyilida ishlovchi tuzilma qaysi?", timeLimit: 20, options: ["Queue", "Stack", "Array", "Graph"], correctIndex: 1 },
+                    { text: "JavaScript'da o'zgarmas (konstanta) qaysi so'z bilan e'lon qilinadi?", timeLimit: 15, options: ["var", "let", "const", "static"], correctIndex: 2 }
+                ]
+            };
+            const list = getQuizzes(); list.unshift(sample); saveQuizzesDB(list); renderQuizzesList();
+            showToast("Namuna test qo'shildi!", 'bg-emerald-600');
+        }
+
+        function renderQuizzesList() {
+            const list = getQuizzes(), grid = document.getElementById('quizzes-grid');
+            if (!list.length) {
+                grid.innerHTML = `<div class="md:col-span-2 glass-dark p-8 rounded-3xl text-center space-y-2">
+                    <p class="text-base font-extrabold text-white">Hali testlar mavjud emas</p>
+                    <p class="text-xs text-slate-400">Yuqoridan <b>"📄 PDF / TXT Yuklash"</b> yoki <b>"+ Qo'lda Test Tuzish"</b> tugmasini bosing.</p>
+                </div>`;
+                return;
+            }
+            grid.innerHTML = list.map(q => `
+                <div class="glass-dark p-5 rounded-2xl flex flex-col justify-between gap-4">
+                    <div>
+                        <div class="flex justify-between items-center">
+                            <span class="bg-sky-500/20 text-sky-300 text-xs font-extrabold px-2.5 py-1 rounded-lg">${q.questions.length} savol</span>
+                            <button onclick="deleteQuiz('${q.id}')" class="text-rose-400 hover:text-rose-300 text-xs font-bold">O'chirish</button>
+                        </div>
+                        <h3 class="text-lg font-extrabold text-white mt-2">${esc(q.title)}</h3>
+                        <p class="text-xs text-slate-400">Muallif: ${esc(q.teacherName)}</p>
+                    </div>
+                    <button onclick="startRoom('${q.id}')" class="w-full bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white font-extrabold py-2.5 rounded-xl text-sm">
+                        ▶ Tanlangan rejimda ochish
+                    </button>
+                </div>`).join('');
+        }
+
+        function addQuestionBlock(prefill = null) {
+            qBlockCounter++; const n = qBlockCounter, div = document.createElement('div');
+            div.className = 'bg-slate-950 border border-slate-800 p-4 rounded-2xl space-y-3 q-block';
+            const cIdx = prefill ? (prefill.correctIndex ?? 0) : 0;
+            div.innerHTML = `
+                <div class="flex justify-between items-center text-xs font-bold text-slate-400">
+                    <span class="text-sky-400">Savol</span>
+                    <div class="flex items-center gap-3">
+                        <span>Vaqt: <input type="number" value="${prefill?.timeLimit || 20}" min="5" max="120" class="qb-time w-12 bg-slate-900 border border-slate-700 rounded px-1 text-center text-white"> s</span>
+                        <button onclick="this.closest('.q-block').remove()" class="text-rose-400">✕</button>
+                    </div>
+                </div>
+                <input type="text" value="${esc(prefill?.text || '')}" placeholder="Savol matnini yozing..." class="qb-text w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+                <div class="grid grid-cols-2 gap-2">${[0,1,2,3].map(i => `
+                    <label class="flex items-center gap-2 bg-slate-900 p-2 rounded-xl border border-slate-800">
+                        <input type="radio" name="corr-${n}" value="${i}" ${i===cIdx?'checked':''} class="accent-emerald-400">
+                        <span class="text-xs font-black text-sky-400">${LETTERS[i]}</span>
+                        <input type="text" value="${esc(prefill?.options?.[i] || '')}" placeholder="Variant ${LETTERS[i]}" class="qb-opt w-full bg-transparent text-xs font-semibold text-white outline-none">
+                    </label>`).join('')}</div>`;
+            document.getElementById('q-builder-list').appendChild(div);
+        }
+
+        function saveQuiz() {
+            const title = document.getElementById('q-title').value.trim();
+            const teacherName = document.getElementById('q-teacher').value.trim() || "O'qituvchi";
+            const questions = [];
+            document.querySelectorAll('.q-block').forEach(b => {
+                const text = b.querySelector('.qb-text').value.trim();
+                const timeLimit = parseInt(b.querySelector('.qb-time').value) || 20;
+                const options = Array.from(b.querySelectorAll('.qb-opt')).map(o => o.value.trim());
+                const correctIndex = parseInt(b.querySelector('input[type="radio"]:checked').value);
+                if (text && options.filter(Boolean).length >= 2) questions.push({ text, timeLimit, options, correctIndex });
+            });
+            if (!title || !questions.length) return showToast("Test nomi va kamida 1 ta savol kiriting!");
+            const list = getQuizzes();
+            list.unshift({ id: 'q-' + Date.now(), title, teacherName, questions });
+            saveQuizzesDB(list);
+            document.getElementById('q-title').value = '';
+            document.getElementById('q-builder-list').innerHTML = '';
+            closeBuilder(); renderQuizzesList();
+            showToast("Test muvaffaqiyatli saqlandi!", 'bg-emerald-600');
+        }
+
+        // ============================================================
+        // XONA OCHISH VA KIRISH
+        // ============================================================
+        function startRoom(quizId) {
+            const quiz = getQuizzes().find(q => q.id === quizId);
+            if (!quiz) return;
+            roomPin = Math.floor(100000 + Math.random() * 900000).toString();
+            activeMode = selectedMode;
+            host = { quiz: JSON.parse(JSON.stringify(quiz)), mode: selectedMode, qIndex: -1, qStartTime: 0, answerCounts: [0,0,0,0], players: {} };
+
+            client.subscribe(TOPIC + roomPin);
+            setTheme(MODE_INFO[selectedMode].theme);
+            showView('view-lobby');
+            enableChatUI();
+
+            document.getElementById('nav-mode-badge').textContent = MODE_INFO[selectedMode].label;
+            document.getElementById('nav-mode-badge').classList.remove('hidden');
+            document.getElementById('lobby-mode-tag').textContent = MODE_INFO[selectedMode].label;
+            document.getElementById('lobby-pin').textContent = roomPin;
+            document.getElementById('lobby-title').textContent = quiz.title;
+            document.getElementById('btn-start-session').classList.remove('hidden');
+            document.getElementById('lobby-wait-msg').classList.add('hidden');
+        }
+
+        function joinGame() {
+            const p = document.getElementById('pin-input').value.trim();
+            const name = document.getElementById('name-input').value.trim();
+            if (p.length < 4 || !name) return showToast("PIN-kod va ismingizni kiriting!");
+
+            cleanupRoom();
+            role = 'student'; roomPin = p; myName = name; myScore = 0;
+            client.subscribe(TOPIC + roomPin, () => {
+                broadcast(roomPin, 'player_join', { id: myId, name: myName });
+            });
+            showView('view-lobby');
+            enableChatUI();
+            document.getElementById('lobby-pin').textContent = roomPin;
+            document.getElementById('lobby-title').textContent = "Xonaga ulanildi! O'qituvchi boshlashini kuting...";
+        }
+
+        function renderLobbyPlayers(players) {
+            document.getElementById('lobby-count').textContent = players.length;
+            document.getElementById('lobby-players').innerHTML = players.map(p => {
+                const badge = activeMode === 'team' ? (p.team === 'red' ? '🔴 ' : '🔵 ') : '';
+                return `<span class="bg-white text-slate-900 font-extrabold px-4 py-2 rounded-xl shadow text-sm fade-up">${badge}${esc(p.name)}</span>`;
+            }).join('');
+        }
+
+        function teacherStartSession() {
+            if (host.mode === 'kahoot') kahootNextQuestion();
+            else if (host.mode === 'exam') startHemisExamHost();
+            else if (host.mode === 'mastery') startMasteryHost();
+            else if (host.mode === 'team') teamNextQuestion();
+        }
+
+        // ============================================================
+        // REJIM 1: SOF KAHOOT! MANTIG'I
+        // ============================================================
+        function kahootNextQuestion() {
+            host.qIndex++;
+            if (host.qIndex >= host.quiz.questions.length) return finishActiveRoom();
+            const q = host.quiz.questions[host.qIndex];
+            host.qStartTime = Date.now();
+            host.answerCounts = [0, 0, 0, 0];
+            Object.values(host.players).forEach(p => { p.answered = false; p.lastEarned = 0; });
+
+            const payload = { num: host.qIndex + 1, total: host.quiz.questions.length, text: q.text, options: q.options, timeLimit: q.timeLimit || 20 };
+            broadcast(roomPin, 'k_question', payload);
+            renderKahootQuestion(payload);
+
+            let left = payload.timeLimit;
+            clearInterval(timers.kahoot);
+            timers.kahoot = setInterval(() => {
+                left--;
+                broadcast(roomPin, 'k_tick', { left, total: payload.timeLimit });
+                updateKahootTimer(left, payload.timeLimit);
+                if (left <= 0) { clearInterval(timers.kahoot); kahootReveal(); }
+            }, 1000);
+        }
+
+        function kahootReveal() {
+            clearInterval(timers.kahoot);
+            const q = host.quiz.questions[host.qIndex];
+            const lb = Object.values(host.players).sort((a, b) => b.score - a.score);
+            const payload = {
+                correctOption: q.options[q.correctIndex],
+                correctIndex: q.correctIndex,
+                counts: host.answerCounts,
+                leaderboard: lb,
+                isLast: host.qIndex + 1 >= host.quiz.questions.length
+            };
+            broadcast(roomPin, 'k_reveal', payload);
+            renderKahootSB(payload);
+        }
+
+        function updateKahootTimer(left, total) {
+            const el = document.getElementById('k-timer');
+            el.textContent = left;
+            document.getElementById('k-timer-bar').style.width = Math.max(0, (left / total) * 100) + '%';
+            if (left <= 5 && left > 0) { el.classList.add('urgent'); playSFX('urgent'); }
+            else el.classList.remove('urgent');
+        }
+
+        function renderKahootQuestion(d) {
+            showView('view-kahoot-game');
+            document.getElementById('k-q-num').textContent = `${d.num} / ${d.total}`;
+            updateKahootTimer(d.timeLimit, d.timeLimit);
+            document.getElementById('k-q-text').textContent = d.text;
+            document.getElementById('k-student-wait').classList.add('hidden');
+            const g = document.getElementById('k-options'); g.classList.remove('hidden');
+            document.getElementById('k-badge-student').classList.toggle('hidden', role !== 'student');
+            document.getElementById('k-badge-teacher').classList.toggle('hidden', role !== 'teacher');
+            if (role === 'teacher') document.getElementById('k-ans-count').textContent = `0/${Object.keys(host.players).length}`;
+
+            g.innerHTML = d.options.map((opt, i) => {
+                const s = KAHOOT_STYLES[i % 4];
+                return `<button onclick="sendKahootAnswer(${i})" ${role === 'teacher' ? 'disabled' : ''} class="k-btn ${s.cls} p-6 rounded-2xl flex items-center gap-4 text-left font-extrabold text-lg md:text-xl text-white">
+                    <span class="text-3xl w-10 text-center">${s.icon}</span><span>${esc(opt)}</span>
+                </button>`;
+            }).join('');
+        }
+
+        function sendKahootAnswer(idx) {
+            document.getElementById('k-options').classList.add('hidden');
+            const w = document.getElementById('k-student-wait'); w.classList.remove('hidden');
+            w.innerHTML = '<div class="text-4xl animate-bounce">⏳</div><p class="font-extrabold text-lg mt-2">Javob qabul qilindi!</p>';
+            broadcast(roomPin, 'k_answer', { id: myId, idx });
+        }
+
+        function renderKahootSB(d) {
+            showView('view-kahoot-sb');
+            document.getElementById('ksb-correct').textContent = d.correctOption;
+            const maxC = Math.max(1, ...d.counts);
+            document.getElementById('ksb-chart').innerHTML = d.counts.map((c, i) => {
+                const s = KAHOOT_STYLES[i], h = Math.max(16, Math.round((c / maxC) * 100));
+                return `<div class="flex flex-col items-center justify-end h-full gap-1">
+                    <span class="text-xs font-black">${c}</span>
+                    <div class="w-full ${s.bg} ${i === d.correctIndex ? 'ring-2 ring-white' : 'opacity-55'} rounded-t-xl" style="height:${h}%"></div>
+                    <span class="text-sm font-black">${s.icon}</span>
+                </div>`;
+            }).join('');
+            const btn = document.getElementById('k-btn-next');
+            btn.classList.toggle('hidden', role !== 'teacher');
+            btn.textContent = d.isLast ? '🏆 Yakuniy Podium' : 'Keyingi savol ➡';
+            document.getElementById('ksb-list').innerHTML = d.leaderboard.slice(0, 7).map((p, i) => `
+                <div class="flex justify-between items-center bg-white text-slate-900 px-5 py-3 rounded-xl font-extrabold text-sm">
+                    <div class="flex items-center gap-3"><span class="text-purple-700">#${i+1}</span><span>${esc(p.name)}</span></div>
+                    <div><span>${p.score}</span>${p.lastEarned > 0 ? `<span class="text-xs text-emerald-600 ml-2">+${p.lastEarned}</span>` : ''}</div>
+                </div>`).join('');
+        }
+
+        // ============================================================
+        // REJIM 2: HEMIS / DTM RASMIY IMTIHON MANTIG'I
+        // ============================================================
+        function startHemisExamHost() {
+            const totalSec = Math.max(120, host.quiz.questions.length * 45);
+            const payload = { title: host.quiz.title, totalSec, questions: host.quiz.questions };
+            broadcast(roomPin, 'ex_start', payload);
+            showView('view-exam-teacher');
+            document.getElementById('ex-t-title').textContent = host.quiz.title;
+            renderExamTeacherTable();
+            runExamTimer(totalSec, 'ex-t-timer', finishActiveRoom);
+        }
+
+        function runExamTimer(sec, elId, onDone) {
+            clearInterval(timers.exam); let left = sec;
+            const fmt = s => `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+            document.getElementById(elId).textContent = fmt(left);
+            timers.exam = setInterval(() => {
+                left--;
+                document.getElementById(elId).textContent = fmt(Math.max(0, left));
+                if (left <= 0) { clearInterval(timers.exam); onDone(); }
+            }, 1000);
+        }
+
+        function renderExamTeacherTable() {
+            const list = Object.values(host.players), totalQ = host.quiz.questions.length;
+            document.getElementById('ex-t-tbody').innerHTML = list.length ? list.map(p => `
+                <tr>
+                    <td class="px-5 py-3 font-bold text-slate-900">${esc(p.name)}</td>
+                    <td class="px-5 py-3">${p.examDone ? '<span class="px-2.5 py-1 rounded-full text-xs bg-emerald-100 text-emerald-700">Topshirdi</span>' : '<span class="px-2.5 py-1 rounded-full text-xs bg-amber-100 text-amber-700">Ishlamoqda</span>'}</td>
+                    <td class="px-5 py-3 text-slate-600">${p.progress || 0} / ${totalQ}</td>
+                    <td class="px-5 py-3 font-extrabold text-blue-600">${p.examDone ? `${p.correctCount}/${totalQ} (${p.percent}%)` : '—'}</td>
+                    <td class="px-5 py-3 font-black ${p.grade >= 4 ? 'text-emerald-600' : p.grade === 3 ? 'text-amber-600' : 'text-rose-600'}">${p.examDone ? p.grade : '—'}</td>
+                </tr>`).join('') : '<tr><td colspan="5" class="px-5 py-6 text-center text-slate-400">Hali talabalar ulanmagan</td></tr>';
+        }
+
+        function exportExamCSV() {
+            const rows = [['Talaba', 'To\'g\'ri javob', 'Foiz', 'Baho']];
+            Object.values(host.players).forEach(p => {
+                rows.push([p.name, p.examDone ? `${p.correctCount}/${host.quiz.questions.length}` : 'Topshirmadi', p.examDone ? p.percent + '%' : '0%', p.examDone ? p.grade : '2']);
+            });
+            const csv = '\uFEFF' + rows.map(r => r.map(x => `"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `${host.quiz.title}_natijalar.csv`;
+            a.click();
+        }
+
+        function startHemisExamStudent(d) {
+            examState = { questions: d.questions, answers: {}, flags: {}, curIndex: 0, submitted: false };
+            showView('view-exam-student');
+            document.getElementById('ex-s-title').textContent = d.title;
+            renderExamQuestion();
+            runExamTimer(d.totalSec, 'ex-s-timer', () => submitHemisExam(true));
+        }
+
+        function renderExamQuestion() {
+            const q = examState.questions[examState.curIndex];
+            const total = examState.questions.length;
+            const answeredCount = Object.keys(examState.answers).length;
+            document.getElementById('ex-progress-txt').textContent = `${answeredCount}/${total}`;
+            document.getElementById('ex-cur-num').textContent = `Savol #${examState.curIndex + 1} / ${total}`;
+            document.getElementById('ex-cur-text').textContent = q.text;
+
+            const flagBtn = document.getElementById('ex-flag-btn');
+            flagBtn.className = examState.flags[examState.curIndex]
+                ? 'text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950'
+                : 'text-xs font-bold px-3 py-1.5 rounded-lg border border-amber-300 text-amber-700 hover:bg-amber-50';
+
+            document.getElementById('ex-cur-options').innerHTML = q.options.map((opt, i) => {
+                const chosen = examState.answers[examState.curIndex] === i;
+                return `<button onclick="pickExamOption(${i})" class="w-full text-left p-4 rounded-xl border-2 transition flex items-center gap-3 ${chosen ? 'border-blue-600 bg-blue-50' : 'border-slate-200 hover:border-slate-300 bg-white'}">
+                    <span class="w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-sm ${chosen ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}">${LETTERS[i]}</span>
+                    <span class="font-semibold text-sm text-slate-800">${esc(opt)}</span>
+                </button>`;
+            }).join('');
+
+            document.getElementById('ex-nav-grid').innerHTML = examState.questions.map((_, i) => {
+                let cls = 'bg-slate-100 text-slate-700 border-slate-200';
+                if (examState.answers[i] !== undefined) cls = 'bg-emerald-500 text-white border-emerald-600';
+                if (examState.flags[i]) cls = 'bg-amber-400 text-slate-950 border-amber-500';
+                if (i === examState.curIndex) cls += ' ring-2 ring-blue-600 ring-offset-1';
+                return `<button onclick="examState.curIndex=${i};renderExamQuestion();" class="h-9 rounded-lg border font-extrabold text-xs ${cls}">${i+1}</button>`;
+            }).join('');
+        }
+
+        function pickExamOption(i) {
+            examState.answers[examState.curIndex] = i;
+            renderExamQuestion();
+            broadcast(roomPin, 'ex_progress', { id: myId, progress: Object.keys(examState.answers).length });
+        }
+        function toggleExamFlag() { examState.flags[examState.curIndex] = !examState.flags[examState.curIndex]; renderExamQuestion(); }
+        function examNavStep(dir) {
+            const n = examState.curIndex + dir;
+            if (n >= 0 && n < examState.questions.length) { examState.curIndex = n; renderExamQuestion(); }
+        }
+        function submitHemisExam(forced) {
+            if (examState.submitted) return;
+            if (!forced && Object.keys(examState.answers).length < examState.questions.length) {
+                if (!confirm("Hali belgilanmagan savollar bor. Baribir yakunlaysizmi?")) return;
+            }
+            examState.submitted = true;
+            clearInterval(timers.exam);
+
+            let correct = 0;
+            const reviewHtml = examState.questions.map((q, idx) => {
+                const ans = examState.answers[idx];
+                const ok = ans === q.correctIndex;
+                if (ok) correct++;
+                return `<div class="p-3.5 rounded-xl border ${ok ? 'border-emerald-200 bg-emerald-50/60' : 'border-rose-200 bg-rose-50/60'} text-sm">
+                    <p class="font-bold text-slate-900">${idx+1}. ${esc(q.text)}</p>
+                    <p class="text-xs mt-1 ${ok ? 'text-emerald-700' : 'text-rose-700'} font-semibold">Sizning javobingiz: ${ans !== undefined ? esc(q.options[ans]) : 'Belgilanmagan'}</p>
+                    ${!ok ? `<p class="text-xs text-emerald-700 font-bold">To'g'ri javob: ${esc(q.options[q.correctIndex])}</p>` : ''}
+                </div>`;
+            }).join('');
+
+            const total = examState.questions.length;
+            const percent = Math.round((correct / total) * 100);
+            const grade = percent >= 86 ? 5 : percent >= 71 ? 4 : percent >= 56 ? 3 : 2;
+
+            broadcast(roomPin, 'ex_submit', { id: myId, correctCount: correct, percent, grade, progress: Object.keys(examState.answers).length });
+            showView('view-exam-result');
+            document.getElementById('ex-res-score').textContent = `${correct} / ${total} (${percent}%)`;
+            document.getElementById('ex-res-grade').textContent = `Yakuniy baho: ${grade}`;
+            document.getElementById('ex-res-review').innerHTML = reviewHtml;
+        }
+
+        // ============================================================
+        // REJIM 3: XATOSIZ O'ZLASHTIRISH (DUOLINGO USLUBI)
+        // ============================================================
+        function startMasteryHost() {
+            broadcast(roomPin, 'm_start', { title: host.quiz.title, questions: host.quiz.questions });
+            showView('view-mastery-teacher');
+            document.getElementById('m-t-title').textContent = host.quiz.title;
+            renderMasteryTeacher();
+        }
+        function renderMasteryTeacher() {
+            const list = Object.values(host.players), total = host.quiz.questions.length;
+            document.getElementById('m-t-list').innerHTML = list.length ? list.map(p => {
+                const pct = Math.round(((p.mastered || 0) / total) * 100);
+                return `<div class="bg-white border-2 border-emerald-100 p-4 rounded-2xl shadow-sm space-y-2">
+                    <div class="flex justify-between font-extrabold text-sm">
+                        <span>${esc(p.name)}</span>
+                        <span class="text-emerald-600">${pct}% ${pct === 100 ? '✅' : ''}</span>
+                    </div>
+                    <div class="h-3 bg-emerald-100 rounded-full overflow-hidden">
+                        <div class="h-full bg-emerald-500 transition-all" style="width:${pct}%"></div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 font-bold">O'zlashtirildi: ${p.mastered || 0}/${total} • Xatolar: ${p.mistakes || 0}</p>
+                </div>`;
+            }).join('') : '<p class="text-slate-500 text-sm">Hali talabalar yo\'q.</p>';
+        }
+
+        function startMasteryStudent(d) {
+            masteryState = {
+                queue: d.questions.map((q, i) => ({ ...q, retry: false, id: i })),
+                total: d.questions.length, mastered: 0, mistakes: 0, current: null, locked: false
+            };
+            showView('view-mastery-student');
+            masteryNext();
+        }
+
+        function masteryNext() {
+            document.getElementById('m-feedback').classList.add('hidden');
+            if (!masteryState.queue.length) {
+                playSFX('podium');
+                if (typeof confetti === 'function') confetti({ particleCount: 90, spread: 70 });
+                showView('view-mastery-done');
+                document.getElementById('m-done-stats').textContent = `Barcha ${masteryState.total} ta savol xatosiz o'zlashtirildi! (Jami xato urinishlar: ${masteryState.mistakes})`;
+                return;
+            }
+            masteryState.current = masteryState.queue.shift();
+            masteryState.locked = false;
+
+            const pct = Math.round((masteryState.mastered / masteryState.total) * 100);
+            document.getElementById('m-prog-bar').style.width = pct + '%';
+            document.getElementById('m-prog-txt').textContent = `${masteryState.mastered}/${masteryState.total}`;
+            document.getElementById('m-retry-badge').classList.toggle('hidden', !masteryState.current.retry);
+            document.getElementById('m-q-text').textContent = masteryState.current.text;
+
+            document.getElementById('m-options').innerHTML = masteryState.current.options.map((opt, i) => `
+                <button onclick="checkMasteryAnswer(${i}, this)" class="duo-btn w-full text-left p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-emerald-400 font-bold text-slate-800 flex items-center gap-3">
+                    <span class="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center font-extrabold text-sm">${LETTERS[i]}</span>
+                    <span>${esc(opt)}</span>
+                </button>`).join('');
+        }
+
+        function checkMasteryAnswer(idx, btn) {
+            if (masteryState.locked) return;
+            masteryState.locked = true;
+            const q = masteryState.current;
+            const isOk = idx === q.correctIndex;
+            const fb = document.getElementById('m-feedback');
+            fb.classList.remove('hidden');
+
+            if (isOk) {
+                playSFX('correct');
+                masteryState.mastered++;
+                btn.classList.add('border-emerald-500', 'bg-emerald-50');
+                fb.className = 'p-5 rounded-2xl flex flex-wrap justify-between items-center gap-3 bg-emerald-100 border-2 border-emerald-400 text-emerald-900 fade-up';
+                document.getElementById('m-fb-title').textContent = '✅ Ajoyib! To\'g\'ri topdingiz!';
+                document.getElementById('m-fb-sub').textContent = 'Keyingi savolga o\'tishingiz mumkin.';
+            } else {
+                playSFX('wrong');
+                masteryState.mistakes++;
+                masteryState.queue.push({ ...q, retry: true }); // Oxiriga qaytarib qo'yish!
+                btn.classList.add('border-rose-500', 'bg-rose-50');
+                fb.className = 'p-5 rounded-2xl flex flex-wrap justify-between items-center gap-3 bg-rose-100 border-2 border-rose-400 text-rose-900 fade-up';
+                document.getElementById('m-fb-title').textContent = '❌ Xato! Bu savol oxirida qaytib keladi.';
+                document.getElementById('m-fb-sub').textContent = `To'g'ri javob: ${q.options[q.correctIndex]}`;
+            }
+
+            broadcast(roomPin, 'm_progress', { id: myId, mastered: masteryState.mastered, mistakes: masteryState.mistakes });
+        }
+
+        // ============================================================
+        // REJIM 4: JAMOAVIY BELLASHUV (GURUH VS GURUH)
+        // ============================================================
+        function getTeamTotals() {
+            const sums = { red: 0, blue: 0 };
+            Object.values(host.players).forEach(p => { sums[p.team || 'red'] += (p.score || 0); });
+            return sums;
+        }
+
+        function teamNextQuestion() {
+            host.qIndex++;
+            if (host.qIndex >= host.quiz.questions.length) return finishActiveRoom();
+            const q = host.quiz.questions[host.qIndex];
+            host.qStartTime = Date.now();
+            Object.values(host.players).forEach(p => { p.answered = false; p.lastEarned = 0; });
+
+            const payload = { num: host.qIndex + 1, total: host.quiz.questions.length, text: q.text, options: q.options, timeLimit: q.timeLimit || 20, teamScores: getTeamTotals() };
+            broadcast(roomPin, 't_question', payload);
+            renderTeamQuestion(payload);
+
+            let left = payload.timeLimit;
+            clearInterval(timers.team);
+            timers.team = setInterval(() => {
+                left--;
+                broadcast(roomPin, 't_tick', { left });
+                document.getElementById('t-timer').textContent = left;
+                if (left <= 0) { clearInterval(timers.team); teamReveal(); }
+            }, 1000);
+        }
+
+        function teamReveal() {
+            clearInterval(timers.team);
+            const q = host.quiz.questions[host.qIndex];
+            const lb = Object.values(host.players).sort((a, b) => b.score - a.score);
+            const payload = {
+                correctOption: q.options[q.correctIndex],
+                teamScores: getTeamTotals(),
+                mvp: lb.slice(0, 5),
+                isLast: host.qIndex + 1 >= host.quiz.questions.length
+            };
+            broadcast(roomPin, 't_reveal', payload);
+            renderTeamSB(payload);
+        }
+
+        function renderTeamBar(scores) {
+            document.getElementById('t-scoreboard-bar').innerHTML = TEAMS.map(t => `
+                <div class="${t.bg} border ${t.border} px-4 py-3 rounded-2xl flex justify-between items-center shadow-lg">
+                    <span class="font-extrabold text-sm">${t.name}</span>
+                    <span class="text-xl font-black">${scores[t.id] || 0}</span>
+                </div>`).join('');
+        }
+
+        function renderTeamQuestion(d) {
+            showView('view-team-game');
+            renderTeamBar(d.teamScores);
+            document.getElementById('t-q-num').textContent = `${d.num} / ${d.total}`;
+            document.getElementById('t-timer').textContent = d.timeLimit;
+            document.getElementById('t-q-text').textContent = d.text;
+            document.getElementById('t-student-wait').classList.add('hidden');
+            const g = document.getElementById('t-options'); g.classList.remove('hidden');
+
+            const tBadge = document.getElementById('t-my-team-badge');
+            if (role === 'student') {
+                const tm = TEAMS.find(x => x.id === myTeam) || TEAMS[0];
+                tBadge.textContent = tm.name;
+                tBadge.className = `${tm.bg} px-4 py-2 rounded-xl text-xs font-extrabold`;
+            } else tBadge.classList.add('hidden');
+            document.getElementById('t-badge-teacher').classList.toggle('hidden', role !== 'teacher');
+            if (role === 'teacher') document.getElementById('t-ans-count').textContent = `0/${Object.keys(host.players).length}`;
+
+            g.innerHTML = d.options.map((opt, i) => `
+                <button onclick="sendTeamAnswer(${i})" ${role === 'teacher' ? 'disabled' : ''} class="glass-dark hover:bg-white/15 p-5 rounded-2xl flex items-center gap-4 text-left border-2 border-white/10 transition">
+                    <span class="w-10 h-10 rounded-xl bg-indigo-500/30 text-indigo-200 flex items-center justify-center font-black">${LETTERS[i]}</span>
+                    <span class="font-bold text-base md:text-lg">${esc(opt)}</span>
+                </button>`).join('');
+        }
+
+        function sendTeamAnswer(idx) {
+            document.getElementById('t-options').classList.add('hidden');
+            const w = document.getElementById('t-student-wait'); w.classList.remove('hidden');
+            w.innerHTML = '<p class="text-lg font-extrabold text-sky-300">⏳ Jamoangiz uchun javob yuborildi!</p>';
+            broadcast(roomPin, 't_answer', { id: myId, idx });
+        }
+
+        function renderTeamSB(d) {
+            showView('view-team-sb');
+            document.getElementById('tsb-correct').textContent = d.correctOption;
+            const maxS = Math.max(1, d.teamScores.red, d.teamScores.blue);
+            document.getElementById('tsb-teams').innerHTML = TEAMS.map(t => {
+                const sc = d.teamScores[t.id] || 0, w = Math.max(12, Math.round((sc / maxS) * 100));
+                return `<div class="space-y-1">
+                    <div class="flex justify-between text-sm font-extrabold"><span>${t.name}</span><span>${sc} ball</span></div>
+                    <div class="h-5 bg-white/10 rounded-full overflow-hidden"><div class="h-full ${t.bar} rounded-full transition-all" style="width:${w}%"></div></div>
+                </div>`;
+            }).join('');
+            document.getElementById('tsb-mvp').innerHTML = d.mvp.map((p, i) => `
+                <span class="bg-white/10 px-3 py-1.5 rounded-xl text-xs font-bold">${p.team === 'red' ? '🔴' : '🔵'} #${i+1} ${esc(p.name)} (${p.score})</span>`).join('');
+            const btn = document.getElementById('t-btn-next');
+            btn.classList.toggle('hidden', role !== 'teacher');
+            btn.textContent = d.isLast ? '🏆 G\'olib Jamoani E\'lon Qilish' : 'Keyingi savol ➡';
+        }
+
+        // ============================================================
+        // YAKUNLASH VA PODIUM
+        // ============================================================
+        function finishActiveRoom() {
+            clearAllTimers();
+            const lb = Object.values(host.players).sort((a, b) => (b.score || b.percent || b.mastered || 0) - (a.score || a.percent || a.mastered || 0));
+            const teamScores = host.mode === 'team' ? getTeamTotals() : null;
+            saveHistoryRecord({
+                pin: roomPin,
+                quizTitle: `${host.quiz.title} (${MODE_INFO[host.mode].label})`,
+                finishedAt: new Date().toISOString(),
+                participantsCount: lb.length,
+                results: lb.slice(0, 5).map((p, i) => ({ rank: i + 1, name: p.name, score: host.mode === 'exam' ? (p.percent || 0) + '%' : (p.score || p.mastered || 0) }))
+            });
+            const payload = { quizTitle: host.quiz.title, mode: host.mode, leaderboard: lb, teamScores };
+            broadcast(roomPin, 'room_finished', payload);
+            renderFinalPodium(payload);
+        }
+
+        function renderFinalPodium(d) {
+            clearAllTimers();
+            setTheme('theme-kahoot');
+            showView('view-podium');
+            playSFX('podium');
+            if (d.mode !== 'exam' && typeof confetti === 'function') confetti({ particleCount: 110, spread: 75, origin: { y: 0.6 } });
+
+            document.getElementById('podium-title').textContent = d.quizTitle;
+            if (d.mode === 'team' && d.teamScores) {
+                const winner = d.teamScores.red >= d.teamScores.blue ? TEAMS[0] : TEAMS[1];
+                document.getElementById('podium-heading').textContent = `🏆 G'OLIB: ${winner.name}!`;
+            } else {
+                document.getElementById('podium-heading').textContent = '🎉 YAKUNIY NATIJALAR 🎉';
+            }
+
+            const unit = d.mode === 'exam' ? '%' : d.mode === 'mastery' ? ' savol' : '';
+            const val = p => d.mode === 'exam' ? (p.percent || 0) : d.mode === 'mastery' ? (p.mastered || 0) : (p.score || 0);
+            const ord = [
+                { p: d.leaderboard[1], h: 'h-32', bg: 'bg-slate-300 text-slate-900', m: '🥈' },
+                { p: d.leaderboard[0], h: 'h-44', bg: 'bg-yellow-400 text-slate-950', m: '🥇' },
+                { p: d.leaderboard[2], h: 'h-24', bg: 'bg-amber-600 text-white', m: '🥉' }
+            ];
+            document.getElementById('podium-stage').innerHTML = ord.map(it => !it.p ? '' : `
+                <div class="w-1/3 flex flex-col items-center">
+                    <p class="font-bold text-sm mb-2 truncate max-w-full">${esc(it.p.name)}</p>
+                    <div class="w-full ${it.h} ${it.bg} rounded-t-2xl flex flex-col items-center justify-center p-2 shadow-2xl">
+                        <span class="text-2xl">${it.m}</span><span class="font-black text-lg">${val(it.p)}${unit}</span>
+                    </div>
+                </div>`).join('');
+            document.getElementById('podium-rest').innerHTML = d.leaderboard.slice(3).map((p, i) =>
+                `<div class="bg-white/10 px-4 py-2 rounded-xl flex justify-between text-xs font-bold"><span>#${i+4} ${esc(p.name)}</span><span>${val(p)}${unit}</span></div>`).join('');
+        }
+
+        // ============================================================
+        // JONLI MULOQOT (CHAT)
+        // ============================================================
+        function enableChatUI() {
             document.getElementById('chat-fab').classList.remove('hidden');
             document.getElementById('student-quick-signals').classList.toggle('hidden', role !== 'student');
             document.getElementById('btn-announce').classList.toggle('hidden', role !== 'teacher');
@@ -501,500 +1531,149 @@
         }
         function sendChatMessage(e) {
             e.preventDefault();
-            const i = document.getElementById('chat-input'), text = i.value.trim();
+            const inp = document.getElementById('chat-input'), text = inp.value.trim();
             if (!text || !roomPin) return;
-            broadcast(roomPin, 'chat_msg', { senderName: role === 'teacher' ? (hostState.quiz?.teacherName || "O'qituvchi") : myName, senderRole: role, text });
-            i.value = '';
+            broadcast(roomPin, 'chat_msg', { senderName: role === 'teacher' ? (host.quiz?.teacherName || "O'qituvchi") : myName, senderRole: role, text });
+            inp.value = '';
         }
         function sendQuickSignal(text) {
             if (!roomPin) return;
             broadcast(roomPin, 'chat_msg', { senderName: myName, senderRole: 'student', text, isSignal: true });
-            showToast("Yuborildi!", 'bg-emerald-600');
+            showToast("O'qituvchiga yuborildi!", 'bg-emerald-600');
         }
         function sendTeacherAnnouncement() {
-            const i = document.getElementById('chat-input'), text = i.value.trim();
-            if (!text || !roomPin) return showToast("Avval matn yozing!");
-            broadcast(roomPin, 'chat_msg', { senderName: hostState.quiz?.teacherName || "O'qituvchi", senderRole: 'teacher', text, isAnnouncement: true });
-            i.value = '';
+            const inp = document.getElementById('chat-input'), text = inp.value.trim();
+            if (!text || !roomPin) return showToast("Avval e'lon matnini yozing!");
+            broadcast(roomPin, 'chat_msg', { senderName: host.quiz?.teacherName || "O'qituvchi", senderRole: 'teacher', text, isAnnouncement: true });
+            inp.value = '';
         }
         function appendChat(d) {
+            // Imtihon paytida talabalar bir-birining chatini ko'rmaydi (ko'chirishni oldini olish)
+            if (activeMode === 'exam' && role === 'student' && d.senderRole === 'student' && d.senderName !== myName) return;
             const box = document.getElementById('chat-messages');
             if (box.querySelector('p.text-center')) box.innerHTML = '';
             const isT = d.senderRole === 'teacher';
             const div = document.createElement('div');
-            div.className = isT ? 'bg-yellow-400/15 border border-yellow-400/40 rounded-xl p-2.5' : 'bg-white/10 rounded-xl p-2.5';
-            div.innerHTML = `<div class="text-[11px] font-black ${isT ? 'text-yellow-300' : 'text-violet-300'}">${isT ? '🎓 ' : ''}${esc(d.senderName)}</div><p class="text-xs font-semibold mt-0.5">${esc(d.text)}</p>`;
+            div.className = isT ? 'bg-amber-400/15 border border-amber-400/40 rounded-xl p-2.5' : 'bg-white/10 rounded-xl p-2.5';
+            div.innerHTML = `<div class="text-[11px] font-black ${isT ? 'text-amber-300' : 'text-sky-300'}">${isT ? '🎓 ' : ''}${esc(d.senderName)}</div><p class="text-xs font-semibold mt-0.5">${esc(d.text)}</p>`;
             box.appendChild(div); box.scrollTop = box.scrollHeight;
             if (d.isAnnouncement) { document.getElementById('teacher-banner-text').textContent = d.text; document.getElementById('teacher-banner').classList.remove('hidden'); }
-            if (d.isSignal && role === 'teacher') showToast(`${d.senderName}: ${d.text}`, 'bg-violet-700');
+            if (d.isSignal && role === 'teacher') showToast(`${d.senderName}: ${d.text}`, 'bg-indigo-600');
             if (document.getElementById('chat-panel').classList.contains('hidden')) {
                 unreadCount++; const b = document.getElementById('chat-unread'); b.textContent = unreadCount; b.classList.remove('hidden');
             }
         }
 
-        // --- MQTT HANDLER ---
+        // ============================================================
+        // MQTT XABARLAR MARKAZI
+        // ============================================================
         client.on('message', (topic, message) => {
             if (!roomPin || topic !== TOPIC + roomPin) return;
             const { event, payload } = JSON.parse(message.toString());
             if (event === 'chat_msg') return appendChat(payload);
 
+            // O'QITUVCHI
             if (role === 'teacher') {
                 if (event === 'player_join') {
-                    hostState.players[payload.id] = hostState.players[payload.id] || { id: payload.id, name: payload.name, score: 0, answered: false, lastEarned: 0, examDone: false, percent: 0, grade: 0 };
-                    const list = Object.values(hostState.players);
+                    if (!host.players[payload.id]) {
+                        playSFX('join');
+                        const count = Object.keys(host.players).length;
+                        const assignedTeam = count % 2 === 0 ? 'red' : 'blue';
+                        host.players[payload.id] = { id: payload.id, name: payload.name, team: assignedTeam, score: 0, streak: 0, answered: false, lastEarned: 0, examDone: false, progress: 0, percent: 0, grade: 0, mastered: 0, mistakes: 0 };
+                    }
+                    const list = Object.values(host.players);
                     renderLobbyPlayers(list);
-                    broadcast(roomPin, 'room_sync', { quizTitle: hostState.quiz.title, mode: hostState.mode, players: list });
+                    broadcast(roomPin, 'room_sync', { quizTitle: host.quiz.title, mode: host.mode, players: list });
                 }
-                if (event === 'player_answer') {
-                    const p = hostState.players[payload.id];
-                    const q = hostState.quiz.questions[hostState.qIndex];
+
+                if (event === 'k_answer' || event === 't_answer') {
+                    const p = host.players[payload.id], q = host.quiz.questions[host.qIndex];
                     if (!p || p.answered || !q) return;
                     p.answered = true;
-                    let isCorrect = false;
-                    if (q.type === 'text') {
-                        isCorrect = String(payload.textAnswer || '').trim().toLowerCase() === String(q.correctText || '').trim().toLowerCase();
-                    } else {
-                        isCorrect = payload.optionIndex === q.correctIndex;
-                    }
-                    if (isCorrect) {
-                        const elapsed = (Date.now() - hostState.qStartTime) / 1000;
-                        const ratio = hostState.mode === 'study' ? 0 : Math.min(elapsed / (q.timeLimit || 20), 1);
-                        p.lastEarned = Math.round(1000 * (1 - ratio / 2));
+                    if (event === 'k_answer' && payload.idx >= 0 && payload.idx < 4) host.answerCounts[payload.idx]++;
+                    const ok = payload.idx === q.correctIndex;
+                    if (ok) {
+                        const elapsed = (Date.now() - host.qStartTime) / 1000;
+                        const ratio = Math.min(elapsed / (q.timeLimit || 20), 1);
+                        p.streak = (p.streak || 0) + 1;
+                        p.lastEarned = Math.round(1000 * (1 - ratio / 2)) + (p.streak > 1 ? (p.streak - 1) * 100 : 0);
                         p.score += p.lastEarned;
-                    } else p.lastEarned = 0;
+                    } else { p.streak = 0; p.lastEarned = 0; }
 
-                    broadcast(roomPin, 'answer_result_' + p.id, { isCorrect, earned: p.lastEarned, totalScore: p.score });
-                    const all = Object.values(hostState.players), ans = all.filter(x => x.answered).length;
-                    document.getElementById('ans-count').textContent = ans + '/' + all.length;
+                    broadcast(roomPin, 'ans_res_' + p.id, { ok, earned: p.lastEarned, totalScore: p.score, streak: p.streak });
+                    const all = Object.values(host.players), cnt = all.filter(x => x.answered).length;
+                    if (host.mode === 'kahoot') {
+                        document.getElementById('k-ans-count').textContent = `${cnt}/${all.length}`;
+                        if (cnt >= all.length && all.length > 0) { clearInterval(timers.kahoot); setTimeout(kahootReveal, 350); }
+                    } else if (host.mode === 'team') {
+                        document.getElementById('t-ans-count').textContent = `${cnt}/${all.length}`;
+                        renderTeamBar(getTeamTotals());
+                        if (cnt >= all.length && all.length > 0) { clearInterval(timers.team); setTimeout(teamReveal, 350); }
+                    }
                 }
-                if (event === 'exam_submit') {
-                    const p = hostState.players[payload.id];
-                    if (!p) return;
-                    p.examDone = true; p.score = payload.percent; p.percent = payload.percent; p.grade = payload.grade; p.correctCount = payload.correctCount;
-                    renderExamMonitor();
+
+                if (event === 'ex_progress') {
+                    const p = host.players[payload.id];
+                    if (p) { p.progress = payload.progress; renderExamTeacherTable(); }
+                }
+                if (event === 'ex_submit') {
+                    const p = host.players[payload.id];
+                    if (p) { p.examDone = true; p.correctCount = payload.correctCount; p.percent = payload.percent; p.grade = payload.grade; p.progress = payload.progress; renderExamTeacherTable(); }
+                }
+                if (event === 'm_progress') {
+                    const p = host.players[payload.id];
+                    if (p) { p.mastered = payload.mastered; p.mistakes = payload.mistakes; renderMasteryTeacher(); }
                 }
             }
 
+            // TALABA
             if (role === 'student') {
                 if (event === 'room_sync') {
-                    document.getElementById('nav-mode').textContent = MODE_LABELS[payload.mode] || '';
-                    document.getElementById('nav-mode').classList.remove('hidden');
-                    document.getElementById('lobby-mode-tag').textContent = MODE_LABELS[payload.mode] || '';
+                    activeMode = payload.mode;
+                    setTheme(MODE_INFO[activeMode].theme);
+                    document.getElementById('nav-mode-badge').textContent = MODE_INFO[activeMode].label;
+                    document.getElementById('nav-mode-badge').classList.remove('hidden');
+                    document.getElementById('lobby-mode-tag').textContent = MODE_INFO[activeMode].label;
                     document.getElementById('lobby-title').textContent = payload.quizTitle;
+                    const me = payload.players.find(x => x.id === myId);
+                    if (me) myTeam = me.team;
                     renderLobbyPlayers(payload.players);
                 }
-                if (event === 'new_question') renderQuestionUI(payload);
-                if (event === 'timer_tick') updateTimerUI(payload.timeLeft, payload.timeLimit);
-                if (event === 'answer_result_' + myId) {
-                    myScore = payload.totalScore; document.getElementById('my-score').textContent = myScore;
-                    document.getElementById('student-wait-box').innerHTML = payload.isCorrect
-                        ? `<div class="bg-emerald-500/20 border border-emerald-400/50 p-5 rounded-2xl inline-block px-10"><p class="text-2xl font-black text-emerald-300">✅ To'g'ri! +${payload.earned}</p></div>`
-                        : `<div class="bg-rose-500/20 border border-rose-400/50 p-5 rounded-2xl inline-block px-10"><p class="text-2xl font-black text-rose-300">❌ Noto'g'ri</p></div>`;
+                if (event === 'k_question') renderKahootQuestion(payload);
+                if (event === 'k_tick') updateKahootTimer(payload.left, payload.total);
+                if (event === 'k_reveal') renderKahootSB(payload);
+
+                if (event === 'ex_start') startHemisExamStudent(payload);
+                if (event === 'm_start') startMasteryStudent(payload);
+
+                if (event === 't_question') renderTeamQuestion(payload);
+                if (event === 't_tick') document.getElementById('t-timer').textContent = payload.left;
+                if (event === 't_reveal') renderTeamSB(payload);
+
+                if (event === 'ans_res_' + myId) {
+                    myScore = payload.totalScore;
+                    document.getElementById('k-my-score').textContent = myScore;
+                    playSFX(payload.ok ? 'correct' : 'wrong');
+                    const boxId = activeMode === 'team' ? 't-student-wait' : 'k-student-wait';
+                    document.getElementById(boxId).innerHTML = payload.ok
+                        ? `<div class="bg-emerald-500 text-slate-950 p-6 rounded-3xl inline-block px-10 shadow-2xl"><p class="text-2xl font-black">✅ To'g'ri! +${payload.earned}</p>${payload.streak > 1 ? `<p class="text-sm font-black mt-1">🔥 ${payload.streak}x seriya!</p>` : ''}</div>`
+                        : `<div class="bg-rose-600 text-white p-6 rounded-3xl inline-block px-10 shadow-2xl"><p class="text-2xl font-black">❌ Noto'g'ri</p></div>`;
                 }
-                if (event === 'question_ended') renderScoreboardUI(payload);
-                if (event === 'exam_start') startStudentExamUI(payload);
-                if (event === 'battle_finished') renderPodiumUI(payload);
+                if (event === 'room_finished') renderFinalPodium(payload);
             }
         });
 
-        // --- O'QITUVCHI STUDIYASI ---
-        function selectMode(m, btn) {
-            selectedMode = m;
-            document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-        }
-        function openTeacher() { cleanup(); role = 'teacher'; showView('view-teacher'); renderQuizzesList(); }
-        function openBuilder() {
-            document.getElementById('import-status').classList.add('hidden');
-            document.getElementById('quiz-builder').classList.remove('hidden');
-            if (!document.getElementById('q-builder-list').children.length) addQuestionBlock('mcq');
-        }
-        function closeBuilder() { document.getElementById('quiz-builder').classList.add('hidden'); }
-        function deleteQuiz(id) { saveQuizzesDB(getQuizzes().filter(q => q.id !== id)); renderQuizzesList(); }
-
-        function renderQuizzesList() {
-            const list = getQuizzes(), grid = document.getElementById('quizzes-grid');
-            if (!list.length) {
-                grid.innerHTML = `<div class="md:col-span-2 glass p-8 rounded-3xl text-center space-y-2">
-                    <p class="text-lg font-extrabold">Hali testlar tuzilmagan</p>
-                    <p class="text-xs text-slate-400">Yuqoridan <b>"📄 PDF / TXT dan Yuklash"</b> yoki <b>"+ Yangi Test"</b> tugmasini bosing.</p>
-                </div>`;
-                return;
-            }
-            grid.innerHTML = list.map(q => `
-                <div class="glass p-5 rounded-2xl flex flex-col justify-between gap-4">
-                    <div>
-                        <div class="flex justify-between items-center">
-                            <span class="bg-violet-500/25 text-violet-200 text-xs font-extrabold px-2.5 py-1 rounded-lg">${q.questions.length} savol</span>
-                            <button onclick="deleteQuiz('${q.id}')" class="text-rose-400 hover:text-rose-300 text-xs font-bold">O'chirish</button>
-                        </div>
-                        <h3 class="text-lg font-black mt-2">${esc(q.title)}</h3>
-                        <p class="text-xs text-slate-400">O'qituvchi: ${esc(q.teacherName)}</p>
-                    </div>
-                    <button onclick="startRoom('${q.id}')" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-extrabold py-2.5 rounded-xl text-sm">▶ Xona Ochish</button>
-                </div>`).join('');
-        }
-
-        function addQuestionBlock(type = 'mcq', prefill = null) {
-            qBlockCounter++; const n = qBlockCounter, div = document.createElement('div');
-            div.className = 'bg-slate-950/70 border border-white/10 p-4 rounded-2xl space-y-3 q-block';
-            div.dataset.type = type;
-            let body = '';
-            const cIdx = prefill ? (prefill.correctIndex ?? 0) : 0;
-            if (type === 'mcq') {
-                body = `<div class="grid grid-cols-2 gap-2">${[0,1,2,3].map(i => `
-                    <label class="flex items-center gap-2 bg-white/5 p-2 rounded-xl border border-white/10">
-                        <input type="radio" name="corr-${n}" value="${i}" ${i===cIdx?'checked':''} class="accent-emerald-400">
-                        <span class="text-xs font-black text-violet-300">${LETTERS[i]}</span>
-                        <input type="text" value="${esc(prefill?.options?.[i] || '')}" placeholder="Variant ${LETTERS[i]}" class="qb-opt w-full bg-transparent text-xs font-semibold outline-none">
-                    </label>`).join('')}</div>`;
-            } else if (type === 'tf') {
-                body = `<div class="grid grid-cols-2 gap-2">
-                    <label class="flex items-center gap-2 bg-emerald-500/15 p-2.5 rounded-xl border border-emerald-400/30"><input type="radio" name="corr-${n}" value="0" checked><span class="text-xs font-bold">To'g'ri</span></label>
-                    <label class="flex items-center gap-2 bg-rose-500/15 p-2.5 rounded-xl border border-rose-400/30"><input type="radio" name="corr-${n}" value="1"><span class="text-xs font-bold">Noto'g'ri</span></label>
-                </div>`;
-            } else {
-                body = `<input type="text" placeholder="To'g'ri yozma javob..." class="qb-correct-text w-full bg-white/5 border border-emerald-400/40 rounded-xl px-3 py-2 text-xs font-bold outline-none">`;
-            }
-            const label = type === 'mcq' ? 'A/B/C/D Test' : type === 'tf' ? "To'g'ri / Noto'g'ri" : 'Yozma Javob';
-            div.innerHTML = `
-                <div class="flex justify-between items-center text-xs font-bold">
-                    <span class="text-yellow-300">${label}</span>
-                    <div class="flex items-center gap-2">
-                        <span>Vaqt: <input type="number" value="${prefill?.timeLimit || 20}" min="5" max="120" class="qb-time w-12 bg-white/10 rounded px-1 text-center"> s</span>
-                        <button onclick="this.closest('.q-block').remove()" class="text-rose-400">✕</button>
-                    </div>
-                </div>
-                <input type="text" value="${esc(prefill?.text || '')}" placeholder="Savol matnini yozing..." class="qb-text w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm font-bold outline-none">
-                ${body}
-                <input type="text" value="${esc(prefill?.explain || '')}" placeholder="Javob uchun qisqa izoh (ixtiyoriy)" class="qb-exp w-full bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs outline-none">`;
-            document.getElementById('q-builder-list').appendChild(div);
-        }
-
-        function saveQuiz() {
-            const title = document.getElementById('q-title').value.trim();
-            const teacherName = document.getElementById('q-teacher').value.trim() || "O'qituvchi";
-            const questions = [];
-            document.querySelectorAll('.q-block').forEach(b => {
-                const type = b.dataset.type, text = b.querySelector('.qb-text').value.trim();
-                const timeLimit = parseInt(b.querySelector('.qb-time').value) || 20;
-                const explain = b.querySelector('.qb-exp').value.trim();
-                if (!text) return;
-                if (type === 'mcq') {
-                    const options = Array.from(b.querySelectorAll('.qb-opt')).map(o => o.value.trim());
-                    const correctIndex = parseInt(b.querySelector('input[type="radio"]:checked').value);
-                    if (options.filter(Boolean).length >= 2) questions.push({ type, text, timeLimit, explain, options, correctIndex });
-                } else if (type === 'tf') {
-                    const correctIndex = parseInt(b.querySelector('input[type="radio"]:checked').value);
-                    questions.push({ type, text, timeLimit, explain, options: ["To'g'ri", "Noto'g'ri"], correctIndex });
-                } else {
-                    const correctText = b.querySelector('.qb-correct-text').value.trim();
-                    if (correctText) questions.push({ type, text, timeLimit, explain, correctText });
-                }
-            });
-            if (!title || !questions.length) return showToast("Test nomi va kamida 1 ta to'liq savol kiriting!");
-            const list = getQuizzes(); list.unshift({ id: 'q-' + Date.now(), title, teacherName, questions });
-            saveQuizzesDB(list);
-            document.getElementById('q-title').value = '';
-            document.getElementById('q-builder-list').innerHTML = '';
-            closeBuilder(); renderQuizzesList();
-            showToast("Test saqlandi!", 'bg-emerald-600');
-        }
-
-        // --- XONA OCHISH ---
-        function startLiveRoom() {
-            openRoomWithQuiz({ id: 'live', title: 'Jonli Dars Sessiyasi', teacherName: "O'qituvchi", questions: [] });
-        }
-        function startRoom(id) {
-            const quiz = getQuizzes().find(q => q.id === id);
-            if (quiz) openRoomWithQuiz(JSON.parse(JSON.stringify(quiz)));
-        }
-        function openRoomWithQuiz(quiz) {
-            roomPin = Math.floor(100000 + Math.random() * 900000).toString();
-            hostState = { quiz, mode: selectedMode, qIndex: -1, qStartTime: 0, timer: null, players: {} };
-            client.subscribe(TOPIC + roomPin);
-            showView('view-lobby'); enableChat();
-            document.getElementById('nav-mode').textContent = MODE_LABELS[selectedMode];
-            document.getElementById('nav-mode').classList.remove('hidden');
-            document.getElementById('lobby-mode-tag').textContent = MODE_LABELS[selectedMode];
-            document.getElementById('lobby-pin').textContent = roomPin;
-            document.getElementById('lobby-title').textContent = quiz.title;
-            document.getElementById('lobby-wait-msg').classList.add('hidden');
-            document.getElementById('btn-live-add-lobby').classList.toggle('hidden', selectedMode === 'exam');
-            document.getElementById('btn-start-game').classList.toggle('hidden', !quiz.questions.length);
-        }
-
-        // --- JONLI SAVOL MODALI ---
-        function openLiveQuestionModal() { document.getElementById('live-q-modal').classList.remove('hidden'); setLiveType('mcq'); }
-        function closeLiveQuestionModal() { document.getElementById('live-q-modal').classList.add('hidden'); }
-        function setLiveType(t) {
-            liveType = t;
-            ['mcq','tf','text'].forEach(x => document.getElementById('lt-' + x).className = `flex-1 py-2 rounded-xl ${x === t ? 'bg-violet-600' : 'bg-white/10'}`);
-            const area = document.getElementById('lq-opts-area');
-            if (t === 'mcq') {
-                area.innerHTML = `<div class="grid grid-cols-2 gap-2">${[0,1,2,3].map(i => `
-                    <label class="flex items-center gap-2 bg-slate-950 p-2 rounded-xl border border-white/10">
-                        <input type="radio" name="lq-corr" value="${i}" ${i===0?'checked':''}><span class="text-xs font-black text-violet-300">${LETTERS[i]}</span>
-                        <input type="text" placeholder="Variant ${LETTERS[i]}" class="lq-opt w-full bg-transparent text-xs outline-none">
-                    </label>`).join('')}</div>`;
-            } else if (t === 'tf') {
-                area.innerHTML = `<div class="grid grid-cols-2 gap-2">
-                    <label class="flex items-center gap-2 bg-emerald-500/15 p-2.5 rounded-xl"><input type="radio" name="lq-corr" value="0" checked><span class="text-xs font-bold">To'g'ri</span></label>
-                    <label class="flex items-center gap-2 bg-rose-500/15 p-2.5 rounded-xl"><input type="radio" name="lq-corr" value="1"><span class="text-xs font-bold">Noto'g'ri</span></label>
-                </div>`;
-            } else {
-                area.innerHTML = `<input id="lq-correct-text" type="text" placeholder="To'g'ri javob..." class="w-full bg-slate-950 border border-emerald-400/40 rounded-xl px-3 py-2 text-xs font-bold outline-none">`;
-            }
-        }
-        function sendLiveQuestion() {
-            const text = document.getElementById('lq-text').value.trim();
-            const timeLimit = parseInt(document.getElementById('lq-time').value) || 20;
-            const explain = document.getElementById('lq-explain').value.trim();
-            if (!text) return showToast("Savol matnini yozing!");
-            let q = null;
-            if (liveType === 'mcq') {
-                const options = Array.from(document.querySelectorAll('.lq-opt')).map(o => o.value.trim());
-                const correctIndex = parseInt(document.querySelector('input[name="lq-corr"]:checked').value);
-                if (!options.every(Boolean)) return showToast("4 ta variantni ham to'ldiring!");
-                q = { type: 'mcq', text, timeLimit, explain, options, correctIndex };
-            } else if (liveType === 'tf') {
-                const correctIndex = parseInt(document.querySelector('input[name="lq-corr"]:checked').value);
-                q = { type: 'tf', text, timeLimit, explain, options: ["To'g'ri", "Noto'g'ri"], correctIndex };
-            } else {
-                const correctText = document.getElementById('lq-correct-text').value.trim();
-                if (!correctText) return showToast("To'g'ri javobni yozing!");
-                q = { type: 'text', text, timeLimit, explain, correctText };
-            }
-            hostState.quiz.questions.push(q);
-            hostState.qIndex = hostState.quiz.questions.length - 2;
-            document.getElementById('lq-text').value = '';
-            document.getElementById('lq-explain').value = '';
-            closeLiveQuestionModal();
-            teacherNextQuestion();
-        }
-
-        // --- O'YINNI BOSHQARISH ---
-        function teacherStartSession() {
-            if (hostState.mode === 'exam') {
-                const totalSec = hostState.quiz.questions.length * 40;
-                const payload = { title: hostState.quiz.title, totalSec, questions: hostState.quiz.questions };
-                broadcast(roomPin, 'exam_start', payload);
-                startTeacherExamUI(payload);
-            } else teacherNextQuestion();
-        }
-        function teacherNextQuestion() {
-            hostState.qIndex++;
-            if (hostState.qIndex >= hostState.quiz.questions.length) return finishBattle();
-            const q = hostState.quiz.questions[hostState.qIndex];
-            hostState.qStartTime = Date.now();
-            Object.values(hostState.players).forEach(p => { p.answered = false; p.lastEarned = 0; });
-
-            const payload = { mode: hostState.mode, type: q.type, questionNumber: hostState.qIndex + 1, totalQuestions: hostState.quiz.questions.length, text: q.text, options: q.options || [], timeLimit: q.timeLimit || 20 };
-            broadcast(roomPin, 'new_question', payload);
-            renderQuestionUI(payload);
-
-            clearInterval(hostState.timer);
-            if (hostState.mode !== 'study') {
-                let left = payload.timeLimit;
-                hostState.timer = setInterval(() => {
-                    left--;
-                    broadcast(roomPin, 'timer_tick', { timeLeft: left, timeLimit: payload.timeLimit });
-                    updateTimerUI(left, payload.timeLimit);
-                    if (left <= 0) { clearInterval(hostState.timer); finishCurrentQuestion(); }
-                }, 1000);
-            }
-        }
-        function finishCurrentQuestion() {
-            clearInterval(hostState.timer);
-            const q = hostState.quiz.questions[hostState.qIndex];
-            const leaderboard = Object.values(hostState.players).sort((a, b) => b.score - a.score);
-            const correctOption = q.type === 'text' ? q.correctText : q.options[q.correctIndex];
-            const payload = { correctOption, explain: q.explain || '', leaderboard, isLastQuestion: hostState.qIndex + 1 >= hostState.quiz.questions.length };
-            broadcast(roomPin, 'question_ended', payload);
-            renderScoreboardUI(payload);
-        }
-        function teacherStopGame() { clearInterval(hostState.timer); finishBattle(); }
-        function finishBattle() {
-            const leaderboard = Object.values(hostState.players).sort((a, b) => b.score - a.score);
-            saveHistoryRecord({
-                pin: roomPin, quizTitle: hostState.quiz.title, finishedAt: new Date().toISOString(),
-                participantsCount: leaderboard.length,
-                results: leaderboard.map((p, i) => ({ rank: i + 1, name: p.name, score: hostState.mode === 'exam' ? p.percent + '%' : p.score }))
-            });
-            const payload = { quizTitle: hostState.quiz.title, mode: hostState.mode, leaderboard };
-            broadcast(roomPin, 'battle_finished', payload);
-            renderPodiumUI(payload);
-        }
-
-        // --- EXAM ---
-        function startExamTimer(sec, onDone) {
-            clearInterval(examTimerInt); let l = sec;
-            const fmt = s => String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
-            document.getElementById('exam-timer').textContent = fmt(l);
-            examTimerInt = setInterval(() => { l--; document.getElementById('exam-timer').textContent = fmt(Math.max(0,l)); if (l<=0) { clearInterval(examTimerInt); onDone(); } }, 1000);
-        }
-        function startTeacherExamUI(d) {
-            showView('view-exam');
-            document.getElementById('exam-title').textContent = d.title;
-            document.getElementById('btn-exam-stop').classList.remove('hidden');
-            document.getElementById('exam-student-sheet').classList.add('hidden');
-            document.getElementById('exam-student-result').classList.add('hidden');
-            document.getElementById('exam-teacher-monitor').classList.remove('hidden');
-            renderExamMonitor(); startExamTimer(d.totalSec, teacherFinishExam);
-        }
-        function renderExamMonitor() {
-            const list = Object.values(hostState.players);
-            document.getElementById('exam-monitor-list').innerHTML = list.length ? list.map(p => `
-                <div class="flex justify-between items-center bg-slate-950/70 px-4 py-3 rounded-xl border border-white/10">
-                    <span class="font-bold text-sm">${esc(p.name)}</span>
-                    ${p.examDone ? `<span class="text-emerald-400 font-black text-xs">${p.correctCount}/${hostState.quiz.questions.length} (${p.percent}%) • Baho: ${p.grade}</span>` : `<span class="text-amber-400 text-xs font-bold">Ishlamoqda...</span>`}
-                </div>`).join('') : '<p class="text-slate-400 text-xs">Hali talabalar yo\'q.</p>';
-        }
-        function teacherFinishExam() { clearInterval(examTimerInt); finishBattle(); }
-        function startStudentExamUI(d) {
-            examCache = d.questions; showView('view-exam');
-            document.getElementById('exam-title').textContent = d.title;
-            document.getElementById('btn-exam-stop').classList.add('hidden');
-            document.getElementById('exam-teacher-monitor').classList.add('hidden');
-            document.getElementById('exam-student-result').classList.add('hidden');
-            document.getElementById('exam-student-sheet').classList.remove('hidden');
-            document.getElementById('exam-questions-list').innerHTML = d.questions.map((q, qi) => `
-                <div class="glass p-5 rounded-2xl space-y-3">
-                    <p class="font-bold text-sm">${qi + 1}. ${esc(q.text)}</p>
-                    ${q.type === 'text'
-                        ? `<input type="text" id="ex-t-${qi}" placeholder="Javobingizni yozing..." class="w-full bg-slate-950/70 border border-white/15 rounded-xl px-3 py-2 text-sm outline-none">`
-                        : `<div class="grid md:grid-cols-2 gap-2">${q.options.map((o, oi) => `<label class="flex items-center gap-2.5 bg-slate-950/60 p-3 rounded-xl border border-white/10 cursor-pointer"><input type="radio" name="ex-q-${qi}" value="${oi}" class="accent-emerald-400"><span class="text-xs font-semibold">${esc(o)}</span></label>`).join('')}</div>`}
-                </div>`).join('');
-            startExamTimer(d.totalSec, submitStudentExam);
-        }
-        function submitStudentExam() {
-            clearInterval(examTimerInt); let c = 0;
-            examCache.forEach((q, qi) => {
-                if (q.type === 'text') {
-                    const v = (document.getElementById('ex-t-' + qi)?.value || '').trim().toLowerCase();
-                    if (v && v === String(q.correctText || '').trim().toLowerCase()) c++;
-                } else {
-                    const ch = document.querySelector(`input[name="ex-q-${qi}"]:checked`);
-                    if (ch && parseInt(ch.value) === q.correctIndex) c++;
-                }
-            });
-            const pct = Math.round((c / examCache.length) * 100), grade = pct >= 86 ? 5 : pct >= 71 ? 4 : pct >= 56 ? 3 : 2;
-            broadcast(roomPin, 'exam_submit', { id: myId, correctCount: c, percent: pct, grade });
-            document.getElementById('exam-student-sheet').classList.add('hidden');
-            const r = document.getElementById('exam-student-result'); r.classList.remove('hidden');
-            r.innerHTML = `<div class="text-4xl">🎓</div><h3 class="text-xl font-black">Topshirildi!</h3><p class="text-emerald-400 font-bold">${c} / ${examCache.length} (${pct}%)</p><p class="text-2xl font-black text-yellow-400">Baho: ${grade}</p>`;
-        }
-
-        // --- TALABA ---
-        function joinGame() {
-            const p = document.getElementById('pin-input').value.trim(), name = document.getElementById('name-input').value.trim();
-            if (!p || !name) return showToast("PIN-kod va ismingizni kiriting!");
-            cleanup(); role = 'student'; roomPin = p; myName = name; myScore = 0;
-            client.subscribe(TOPIC + roomPin, () => broadcast(roomPin, 'player_join', { id: myId, name: myName }));
-            showView('view-lobby'); enableChat();
-            document.getElementById('lobby-pin').textContent = roomPin;
-            document.getElementById('lobby-title').textContent = "Xonaga ulanildi!";
-        }
-        function sendAnswer(idx) {
-            document.getElementById('game-options').classList.add('hidden');
-            document.getElementById('student-wait-box').classList.remove('hidden');
-            document.getElementById('student-wait-box').innerHTML = '<p class="text-base font-bold text-slate-300">⏳ Javob yuborildi...</p>';
-            broadcast(roomPin, 'player_answer', { id: myId, optionIndex: idx });
-        }
-        function sendTextAnswer() {
-            const val = document.getElementById('student-text-input').value.trim();
-            if (!val) return showToast("Javobingizni yozing!");
-            document.getElementById('text-answer-box').classList.add('hidden');
-            document.getElementById('student-wait-box').classList.remove('hidden');
-            document.getElementById('student-wait-box').innerHTML = '<p class="text-base font-bold text-slate-300">⏳ Javob yuborildi...</p>';
-            broadcast(roomPin, 'player_answer', { id: myId, textAnswer: val });
-        }
-
-        // --- UI ---
-        function renderLobbyPlayers(players) {
-            document.getElementById('lobby-count').textContent = players.length;
-            document.getElementById('lobby-players').innerHTML = players.map(p => `<span class="glass px-4 py-2 rounded-xl text-sm font-bold fade-up">${esc(p.name)}</span>`).join('');
-        }
-        function updateTimerUI(l, t) {
-            document.getElementById('game-timer').textContent = l;
-            document.getElementById('timer-bar').style.width = Math.max(0, (l / t) * 100) + '%';
-        }
-        function renderQuestionUI(d) {
-            showView('view-game');
-            document.getElementById('game-q-num').textContent = d.questionNumber + ' / ' + d.totalQuestions;
-            document.getElementById('game-q-type').textContent = d.type === 'text' ? 'Yozma javob' : d.type === 'tf' ? "To'g'ri / Noto'g'ri" : 'Test';
-            const isStudy = d.mode === 'study';
-            document.getElementById('timer-bar-wrap').classList.toggle('hidden', isStudy);
-            if (isStudy) document.getElementById('game-timer').textContent = '∞'; else updateTimerUI(d.timeLimit, d.timeLimit);
-
-            document.getElementById('game-q-text').textContent = d.text;
-            document.getElementById('student-wait-box').classList.add('hidden');
-            document.getElementById('badge-student').classList.toggle('hidden', role !== 'student');
-            document.getElementById('badge-teacher').classList.toggle('hidden', role !== 'teacher');
-            if (role === 'teacher') document.getElementById('ans-count').textContent = '0/' + Object.keys(hostState.players).length;
-
-            const optGrid = document.getElementById('game-options'), txtBox = document.getElementById('text-answer-box');
-            if (d.type === 'text') {
-                optGrid.classList.add('hidden');
-                txtBox.classList.toggle('hidden', role !== 'student');
-                document.getElementById('student-text-input').value = '';
-            } else {
-                txtBox.classList.add('hidden');
-                optGrid.classList.remove('hidden');
-                optGrid.innerHTML = d.options.map((opt, i) => `
-                    <button onclick="sendAnswer(${i})" ${role === 'teacher' ? 'disabled' : ''} class="opt-card ${OPT_STYLES[i % 4]} p-5 rounded-2xl flex items-center gap-4 text-left">
-                        <span class="w-10 h-10 shrink-0 rounded-xl bg-white/15 flex items-center justify-center font-black text-base">${d.type === 'tf' ? (i === 0 ? '✓' : '✕') : LETTERS[i]}</span>
-                        <span class="font-bold text-base md:text-lg">${esc(opt)}</span>
-                    </button>`).join('');
-            }
-        }
-        function renderScoreboardUI(d) {
-            showView('view-scoreboard');
-            document.getElementById('sb-correct').textContent = d.correctOption;
-            const ex = document.getElementById('sb-explain');
-            ex.textContent = d.explain ? '💡 Izoh: ' + d.explain : '';
-            ex.classList.toggle('hidden', !d.explain);
-
-            document.getElementById('btn-live-add-sb').classList.toggle('hidden', role !== 'teacher');
-            const btn = document.getElementById('btn-next-q');
-            btn.classList.toggle('hidden', role !== 'teacher');
-            btn.textContent = d.isLastQuestion ? '🏆 Yakunlash' : 'Keyingi savol ➡';
-
-            document.getElementById('sb-list').innerHTML = d.leaderboard.slice(0, 8).map((p, i) => `
-                <div class="flex justify-between items-center bg-slate-950/60 border border-white/10 px-4 py-3 rounded-xl font-bold text-sm">
-                    <div class="flex items-center gap-3"><span class="text-yellow-400 font-black">#${i + 1}</span><span>${esc(p.name)}</span></div>
-                    <div><span>${p.score}</span>${p.lastEarned > 0 ? `<span class="text-xs text-emerald-400 ml-2">+${p.lastEarned}</span>` : ''}</div>
-                </div>`).join('');
-        }
-        function renderPodiumUI(d) {
-            showView('view-podium');
-            if (d.mode !== 'exam' && typeof confetti === 'function') confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
-            document.getElementById('podium-title').textContent = d.quizTitle;
-            const unit = d.mode === 'exam' ? '%' : '';
-            const ord = [
-                { p: d.leaderboard[1], h: 'h-32', bg: 'bg-slate-300 text-slate-900', m: '🥈' },
-                { p: d.leaderboard[0], h: 'h-44', bg: 'bg-yellow-400 text-slate-950', m: '🥇' },
-                { p: d.leaderboard[2], h: 'h-24', bg: 'bg-amber-600 text-white', m: '🥉' }
-            ];
-            document.getElementById('podium-stage').innerHTML = ord.map(it => !it.p ? '' : `
-                <div class="w-1/3 flex flex-col items-center">
-                    <p class="font-bold text-sm mb-2 truncate max-w-full">${esc(it.p.name)}</p>
-                    <div class="w-full ${it.h} ${it.bg} rounded-t-2xl flex flex-col items-center justify-center p-2 shadow-2xl">
-                        <span class="text-2xl">${it.m}</span><span class="font-black text-lg">${it.p.score}${unit}</span>
-                    </div>
-                </div>`).join('');
-            document.getElementById('podium-rest').innerHTML = d.leaderboard.slice(3).map((p, i) =>
-                `<div class="glass px-4 py-2 rounded-xl flex justify-between text-xs font-bold"><span>#${i + 4} ${esc(p.name)}</span><span>${p.score}${unit}</span></div>`).join('');
-        }
+        // --- TARIX ---
         function openHistory() {
+            cleanupRoom();
             showView('view-history');
             const h = getHistory(), box = document.getElementById('history-container');
             if (!h.length) return box.innerHTML = '<p class="text-slate-400 text-sm">Hali tarix mavjud emas.</p>';
             box.innerHTML = h.map(x => `
-                <div class="glass p-5 rounded-2xl space-y-2">
-                    <div class="flex justify-between font-black text-sm"><span>${esc(x.quizTitle)}</span><span class="text-yellow-400">PIN: ${x.pin}</span></div>
+                <div class="glass-dark p-5 rounded-2xl space-y-2">
+                    <div class="flex justify-between font-extrabold text-sm"><span>${esc(x.quizTitle)}</span><span class="text-sky-400">PIN: ${x.pin}</span></div>
                     <p class="text-xs text-slate-400">${new Date(x.finishedAt).toLocaleString('uz-UZ')} • ${x.participantsCount} ishtirokchi</p>
-                    <div class="flex flex-wrap gap-2 pt-1">${x.results.slice(0, 3).map(r => `<span class="bg-white/10 text-xs font-bold px-2.5 py-1 rounded-lg">#${r.rank} ${esc(r.name)} (${r.score})</span>`).join('')}</div>
+                    <div class="flex flex-wrap gap-2 pt-1">${x.results.map(r => `<span class="bg-white/10 text-xs font-bold px-2.5 py-1 rounded-lg">#${r.rank} ${esc(r.name)} (${r.score})</span>`).join('')}</div>
                 </div>`).join('');
         }
     </script>
