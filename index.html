@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap');
         body {
@@ -105,14 +106,18 @@
             <div class="flex flex-wrap justify-between items-center gap-4 glass p-5 rounded-3xl">
                 <div>
                     <h2 class="text-2xl font-black">O'qituvchi Studiyasi</h2>
-                    <p class="text-slate-400 text-sm">O'z savollaringizni tuzing, rejimni tanlang va xona oching</p>
+                    <p class="text-slate-400 text-sm">PDF/TXT dan yuklang, qo'lda tuzing yoki jonli xona oching</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
+                    <input type="file" id="file-import-input" accept=".pdf,.txt" class="hidden" onchange="handleFileImport(event)">
+                    <button onclick="document.getElementById('file-import-input').click()" class="bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-sm">
+                        📄 PDF / TXT dan Yuklash
+                    </button>
                     <button onclick="startLiveRoom()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-sm">
-                        ⚡ Savolsiz Jonli Xona
+                        ⚡ Jonli Xona
                     </button>
                     <button onclick="openBuilder()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl text-sm">
-                        + Yangi Test Tuzish
+                        + Yangi Test
                     </button>
                 </div>
             </div>
@@ -133,10 +138,13 @@
                 </button>
             </div>
 
-            <!-- YANGI TEST TUZISH FORMASI -->
+            <!-- YANGI TEST TUZISH / PDF TAHRIRLASH FORMASI -->
             <div id="quiz-builder" class="hidden glass p-6 rounded-3xl space-y-4">
-                <div class="flex justify-between items-center">
-                    <h3 class="text-lg font-black text-yellow-300">✍️ Yangi Test Tuzish</h3>
+                <div class="flex flex-wrap justify-between items-center gap-2">
+                    <div>
+                        <h3 class="text-lg font-black text-yellow-300">✍️ Test Muharriri</h3>
+                        <p id="import-status" class="text-xs text-emerald-300 hidden"></p>
+                    </div>
                     <button onclick="closeBuilder()" class="text-slate-400 hover:text-white text-sm font-bold">✕ Yopish</button>
                 </div>
                 <div class="grid md:grid-cols-2 gap-3">
@@ -146,7 +154,7 @@
                 <div id="q-builder-list" class="space-y-4 max-h-[52vh] overflow-y-auto pr-1"></div>
                 <div class="flex flex-wrap justify-between gap-2 pt-2 border-t border-white/10">
                     <div class="flex flex-wrap gap-2">
-                        <button onclick="addQuestionBlock('mcq')" class="bg-violet-600/30 hover:bg-violet-600/50 border border-violet-400/30 text-xs font-bold px-3.5 py-2 rounded-xl">+ A/B/C/D Savol</button>
+                        <button onclick="addQuestionBlock('mcq')" class="bg-violet-600/30 hover:bg-violet-600/50 border border-violet-400/30 text-xs font-bold px-3.5 py-2 rounded-xl">+ A/B/C/D</button>
                         <button onclick="addQuestionBlock('tf')" class="bg-sky-600/30 hover:bg-sky-600/50 border border-sky-400/30 text-xs font-bold px-3.5 py-2 rounded-xl">+ To'g'ri / Noto'g'ri</button>
                         <button onclick="addQuestionBlock('text')" class="bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/30 text-xs font-bold px-3.5 py-2 rounded-xl">+ Yozma Javob</button>
                     </div>
@@ -206,12 +214,10 @@
                 </div>
             </div>
 
-            <!-- ZAMONAVIY SAVOL KARTASI -->
             <div class="glass p-7 md:p-9 rounded-3xl text-center shadow-2xl border border-white/15">
                 <h2 id="game-q-text" class="text-xl md:text-3xl font-extrabold leading-relaxed text-white">Savol...</h2>
             </div>
 
-            <!-- VARIANTLAR / YOZMA JAVOB -->
             <div id="game-options" class="grid md:grid-cols-2 gap-3.5"></div>
 
             <div id="text-answer-box" class="hidden glass p-5 rounded-2xl space-y-3">
@@ -283,7 +289,7 @@
         </section>
     </main>
 
-    <!-- JONLI SAVOL YUBORISH MODALI (O'QITUVCHI UCHUN) -->
+    <!-- JONLI SAVOL YUBORISH MODALI -->
     <div id="live-q-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-white/15 w-full max-w-lg rounded-3xl p-6 space-y-4 fade-up">
             <div class="flex justify-between items-center">
@@ -330,6 +336,10 @@
     </aside>
 
     <script>
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
         const MODE_LABELS = { game: "🎮 Bellashuv", exam: "🎓 Jiddiy Imtihon", study: "💬 Muhokama" };
         const LETTERS = ['A', 'B', 'C', 'D'];
         const OPT_STYLES = ['opt-a', 'opt-b', 'opt-c', 'opt-d'];
@@ -342,13 +352,11 @@
             d.classList.add('bg-emerald-400');
         });
 
-        // --- LOCAL STORAGE ---
         function getQuizzes() { return JSON.parse(localStorage.getItem('qbp_quizzes') || '[]'); }
         function saveQuizzesDB(l) { localStorage.setItem('qbp_quizzes', JSON.stringify(l)); }
         function getHistory() { return JSON.parse(localStorage.getItem('qbp_history') || '[]'); }
         function saveHistoryRecord(r) { const h = getHistory(); h.unshift(r); localStorage.setItem('qbp_history', JSON.stringify(h)); }
 
-        // --- HOLAT ---
         let selectedMode = 'game', role = null, roomPin = null, myId = 'u-' + Math.random().toString(36).slice(2, 8);
         let myName = '', myScore = 0, unreadCount = 0, qBlockCounter = 0, liveType = 'mcq', examTimerInt = null, examCache = [];
         let hostState = { quiz: null, mode: 'game', qIndex: -1, qStartTime: 0, timer: null, players: {} };
@@ -357,7 +365,7 @@
         function showToast(msg, bg = 'bg-rose-600') {
             const t = document.getElementById('toast'); t.textContent = msg;
             t.className = `fixed top-20 left-1/2 -translate-x-1/2 ${bg} text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-2xl z-50 fade-up`;
-            clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 3000);
+            clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 3500);
         }
         function showView(id) {
             ['view-home','view-teacher','view-lobby','view-game','view-exam','view-scoreboard','view-podium','view-history']
@@ -376,6 +384,110 @@
         }
         function goHome() { cleanup(); showView('view-home'); }
         function broadcast(pin, event, payload) { client.publish(TOPIC + pin, JSON.stringify({ event, payload, sender: myId })); }
+
+        // ==========================================
+        // PDF / TXT AVTOMATIK O'QISH VA PARSING
+        // ==========================================
+        async function handleFileImport(event) {
+            const file = event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+
+            showToast("Fayl o'qilmoqda...", 'bg-violet-600');
+            try {
+                let rawText = '';
+                if (file.name.toLowerCase().endsWith('.pdf')) {
+                    const buf = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+                    for (let p = 1; p <= pdf.numPages; p++) {
+                        const page = await pdf.getPage(p);
+                        const content = await page.getTextContent();
+                        let lastY = null, pageStr = '';
+                        for (const item of content.items) {
+                            const y = item.transform[5];
+                            if (lastY !== null && Math.abs(y - lastY) > 5) pageStr += '\n';
+                            else if (pageStr && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) pageStr += ' ';
+                            pageStr += item.str;
+                            lastY = y;
+                        }
+                        rawText += pageStr + '\n';
+                    }
+                } else {
+                    rawText = await file.text();
+                }
+
+                const parsed = parseTestText(rawText);
+                if (!parsed.length) {
+                    return showToast("Savollar topilmadi. Fayl matnli PDF ekanini va 1. Savol / A) B) C) D) formatdaligini tekshiring.");
+                }
+
+                document.getElementById('q-builder-list').innerHTML = '';
+                document.getElementById('q-title').value = file.name.replace(/\.(pdf|txt)$/i, '');
+                parsed.forEach(q => addQuestionBlock('mcq', q));
+                document.getElementById('quiz-builder').classList.remove('hidden');
+
+                const st = document.getElementById('import-status');
+                st.textContent = `✅ ${parsed.length} ta savol avtomatik yuklandi! To'g'ri javoblarni tekshirib, "Saqlash" ni bosing.`;
+                st.classList.remove('hidden');
+                showToast(`${parsed.length} ta savol yuklandi!`, 'bg-emerald-600');
+            } catch (err) {
+                console.error(err);
+                showToast("Faylni o'qishda xatolik yuz berdi!");
+            }
+        }
+
+        function parseTestText(text) {
+            const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean);
+            const questions = [];
+            let cur = null;
+
+            const qStartRe = /^(\d{1,3})[\.\)]\s+(.+)/;
+            const optRe = /^([*+]?)\s*([A-Da-d])[\.\)]\s*(.+)/;
+            const ansRe = /^(?:javob|to'g'ri javob|answer|ответ)\s*[:\-]\s*([A-Da-d])/i;
+
+            for (const line of lines) {
+                const ansM = line.match(ansRe);
+                if (ansM && cur) {
+                    cur.correctIndex = LETTERS.indexOf(ansM[1].toUpperCase());
+                    continue;
+                }
+
+                // Bir qatorda bir nechta variant bo'lsa (masalan: A) ... B) ... C) ... D) ...)
+                if (cur && /[A-Da-d][\.\)]\s+/.test(line)) {
+                    const chunks = line.split(/(?=(?:[*+]?\s*)?[A-Da-d][\.\)]\s+)/).map(s => s.trim()).filter(Boolean);
+                    let matchedAny = false;
+                    for (const ch of chunks) {
+                        const om = ch.match(optRe);
+                        if (om) {
+                            matchedAny = true;
+                            const idx = LETTERS.indexOf(om[2].toUpperCase());
+                            let val = om[3].trim();
+                            let isCorr = Boolean(om[1]);
+                            if (val.startsWith('*') || val.startsWith('+')) { isCorr = true; val = val.slice(1).trim(); }
+                            if (val.endsWith('*') || val.endsWith('+')) { isCorr = true; val = val.slice(0, -1).trim(); }
+                            cur.options[idx] = val;
+                            if (isCorr) cur.correctIndex = idx;
+                        }
+                    }
+                    if (matchedAny) continue;
+                }
+
+                const qm = line.match(qStartRe);
+                if (qm) {
+                    if (cur && cur.options.filter(Boolean).length >= 2) questions.push(cur);
+                    cur = { text: qm[2].trim(), options: ['', '', '', ''], correctIndex: 0, timeLimit: 20, explain: '' };
+                    continue;
+                }
+
+                if (cur) {
+                    const filled = cur.options.filter(Boolean).length;
+                    if (filled === 0) cur.text += ' ' + line;
+                    else cur.options[filled - 1] += ' ' + line;
+                }
+            }
+            if (cur && cur.options.filter(Boolean).length >= 2) questions.push(cur);
+            return questions;
+        }
 
         // --- CHAT ---
         function enableChat() {
@@ -493,6 +605,7 @@
         }
         function openTeacher() { cleanup(); role = 'teacher'; showView('view-teacher'); renderQuizzesList(); }
         function openBuilder() {
+            document.getElementById('import-status').classList.add('hidden');
             document.getElementById('quiz-builder').classList.remove('hidden');
             if (!document.getElementById('q-builder-list').children.length) addQuestionBlock('mcq');
         }
@@ -504,7 +617,7 @@
             if (!list.length) {
                 grid.innerHTML = `<div class="md:col-span-2 glass p-8 rounded-3xl text-center space-y-2">
                     <p class="text-lg font-extrabold">Hali testlar tuzilmagan</p>
-                    <p class="text-xs text-slate-400">Yuqoridan <b>"+ Yangi Test Tuzish"</b> tugmasini bosing yoki <b>"⚡ Savolsiz Jonli Xona"</b> ochib savollarni dars paytida bering.</p>
+                    <p class="text-xs text-slate-400">Yuqoridan <b>"📄 PDF / TXT dan Yuklash"</b> yoki <b>"+ Yangi Test"</b> tugmasini bosing.</p>
                 </div>`;
                 return;
             }
@@ -522,17 +635,18 @@
                 </div>`).join('');
         }
 
-        function addQuestionBlock(type = 'mcq') {
+        function addQuestionBlock(type = 'mcq', prefill = null) {
             qBlockCounter++; const n = qBlockCounter, div = document.createElement('div');
             div.className = 'bg-slate-950/70 border border-white/10 p-4 rounded-2xl space-y-3 q-block';
             div.dataset.type = type;
             let body = '';
+            const cIdx = prefill ? (prefill.correctIndex ?? 0) : 0;
             if (type === 'mcq') {
                 body = `<div class="grid grid-cols-2 gap-2">${[0,1,2,3].map(i => `
                     <label class="flex items-center gap-2 bg-white/5 p-2 rounded-xl border border-white/10">
-                        <input type="radio" name="corr-${n}" value="${i}" ${i===0?'checked':''} class="accent-emerald-400">
+                        <input type="radio" name="corr-${n}" value="${i}" ${i===cIdx?'checked':''} class="accent-emerald-400">
                         <span class="text-xs font-black text-violet-300">${LETTERS[i]}</span>
-                        <input type="text" placeholder="Variant ${LETTERS[i]}" class="qb-opt w-full bg-transparent text-xs font-semibold outline-none">
+                        <input type="text" value="${esc(prefill?.options?.[i] || '')}" placeholder="Variant ${LETTERS[i]}" class="qb-opt w-full bg-transparent text-xs font-semibold outline-none">
                     </label>`).join('')}</div>`;
             } else if (type === 'tf') {
                 body = `<div class="grid grid-cols-2 gap-2">
@@ -540,20 +654,20 @@
                     <label class="flex items-center gap-2 bg-rose-500/15 p-2.5 rounded-xl border border-rose-400/30"><input type="radio" name="corr-${n}" value="1"><span class="text-xs font-bold">Noto'g'ri</span></label>
                 </div>`;
             } else {
-                body = `<input type="text" placeholder="To'g'ri yozma javob (masalan: HTML)" class="qb-correct-text w-full bg-white/5 border border-emerald-400/40 rounded-xl px-3 py-2 text-xs font-bold outline-none">`;
+                body = `<input type="text" placeholder="To'g'ri yozma javob..." class="qb-correct-text w-full bg-white/5 border border-emerald-400/40 rounded-xl px-3 py-2 text-xs font-bold outline-none">`;
             }
             const label = type === 'mcq' ? 'A/B/C/D Test' : type === 'tf' ? "To'g'ri / Noto'g'ri" : 'Yozma Javob';
             div.innerHTML = `
                 <div class="flex justify-between items-center text-xs font-bold">
                     <span class="text-yellow-300">${label}</span>
                     <div class="flex items-center gap-2">
-                        <span>Vaqt: <input type="number" value="20" min="5" max="120" class="qb-time w-12 bg-white/10 rounded px-1 text-center"> s</span>
+                        <span>Vaqt: <input type="number" value="${prefill?.timeLimit || 20}" min="5" max="120" class="qb-time w-12 bg-white/10 rounded px-1 text-center"> s</span>
                         <button onclick="this.closest('.q-block').remove()" class="text-rose-400">✕</button>
                     </div>
                 </div>
-                <input type="text" placeholder="Savol matnini yozing..." class="qb-text w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm font-bold outline-none">
+                <input type="text" value="${esc(prefill?.text || '')}" placeholder="Savol matnini yozing..." class="qb-text w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm font-bold outline-none">
                 ${body}
-                <input type="text" placeholder="Javob uchun qisqa izoh (ixtiyoriy)" class="qb-exp w-full bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs outline-none">`;
+                <input type="text" value="${esc(prefill?.explain || '')}" placeholder="Javob uchun qisqa izoh (ixtiyoriy)" class="qb-exp w-full bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs outline-none">`;
             document.getElementById('q-builder-list').appendChild(div);
         }
 
@@ -569,7 +683,7 @@
                 if (type === 'mcq') {
                     const options = Array.from(b.querySelectorAll('.qb-opt')).map(o => o.value.trim());
                     const correctIndex = parseInt(b.querySelector('input[type="radio"]:checked').value);
-                    if (options.every(Boolean)) questions.push({ type, text, timeLimit, explain, options, correctIndex });
+                    if (options.filter(Boolean).length >= 2) questions.push({ type, text, timeLimit, explain, options, correctIndex });
                 } else if (type === 'tf') {
                     const correctIndex = parseInt(b.querySelector('input[type="radio"]:checked').value);
                     questions.push({ type, text, timeLimit, explain, options: ["To'g'ri", "Noto'g'ri"], correctIndex });
@@ -668,7 +782,6 @@
                 startTeacherExamUI(payload);
             } else teacherNextQuestion();
         }
-
         function teacherNextQuestion() {
             hostState.qIndex++;
             if (hostState.qIndex >= hostState.quiz.questions.length) return finishBattle();
@@ -691,7 +804,6 @@
                 }, 1000);
             }
         }
-
         function finishCurrentQuestion() {
             clearInterval(hostState.timer);
             const q = hostState.quiz.questions[hostState.qIndex];
@@ -701,7 +813,6 @@
             broadcast(roomPin, 'question_ended', payload);
             renderScoreboardUI(payload);
         }
-
         function teacherStopGame() { clearInterval(hostState.timer); finishBattle(); }
         function finishBattle() {
             const leaderboard = Object.values(hostState.players).sort((a, b) => b.score - a.score);
@@ -715,7 +826,7 @@
             renderPodiumUI(payload);
         }
 
-        // --- EXAM REJIMI ---
+        // --- EXAM ---
         function startExamTimer(sec, onDone) {
             clearInterval(examTimerInt); let l = sec;
             const fmt = s => String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
@@ -799,7 +910,7 @@
             broadcast(roomPin, 'player_answer', { id: myId, textAnswer: val });
         }
 
-        // --- UI RENDERERLAR ---
+        // --- UI ---
         function renderLobbyPlayers(players) {
             document.getElementById('lobby-count').textContent = players.length;
             document.getElementById('lobby-players').innerHTML = players.map(p => `<span class="glass px-4 py-2 rounded-xl text-sm font-bold fade-up">${esc(p.name)}</span>`).join('');
